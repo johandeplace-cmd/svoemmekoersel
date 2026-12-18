@@ -1,0 +1,271 @@
+-- ═══════════════════════════════════════════════════════════════════
+--  Svømmekørsel – database til Supabase
+--  Kør hele filen én gang i Supabase: SQL Editor → New query → Run.
+--  Kan køres igen uden at miste data.
+-- ═══════════════════════════════════════════════════════════════════
+
+-- ── Tabeller ──────────────────────────────────────────────────────────
+
+-- En familie = ét barn på holdet og dets forældre.
+create table if not exists familier (
+  id               smallint primary key,
+  barn             text not null,                 -- fornavn som vises i appen
+  foraeldre        text not null default '',      -- fx "Mor og Far"
+  holdsport_navn   text not null,                 -- barnets navn som i Holdsport (fornavn er nok)
+  holdsport_id     bigint,                        -- udfyldes af synkroniseringen
+  fast_dag         smallint check (fast_dag between 0 and 6)  -- 0 = mandag … 6 = søndag, null = ingen fast dag
+);
+
+-- Forældre der må logge ind. Login sker med et link på mail.
+create table if not exists medlemmer (
+  email      text primary key check (email = lower(email)),
+  familie_id smallint not null references familier(id) on delete cascade,
+  navn       text not null,
+  admin      boolean not null default false
+);
+
+-- Aktiviteter hentet fra Holdsport.
+create table if not exists aktiviteter (
+  id          bigint primary key,                 -- Holdsports id
+  navn        text not null,
+  start       timestamptz not null,
+  slut        timestamptz not null,
+  sted        text not null default '',
+  kommentar   text not null default '',
+  fast        boolean not null default false,     -- almindelig træning (ellers ekstra aktivitet)
+  aflyst      boolean not null default false,
+  opdateret   timestamptz not null default now()
+);
+create index if not exists aktiviteter_start on aktiviteter(start);
+
+-- Ture: én tur "begge" veje, eller delt i "ud" og "hjem".
+create table if not exists ture (
+  id            bigserial primary key,
+  aktivitet_id  bigint not null references aktiviteter(id) on delete cascade,
+  retning       text not null check (retning in ('begge','ud','hjem')),
+  familie_id    smallint references familier(id),
+  status        text not null check (status in ('tildelt','udbudt','aaben')),
+  udbudt_af     smallint references familier(id),
+  hentes_kl     time,          -- forventet afhentning i området
+  klar_kl       time,          -- børnene står klar
+  note          text not null default '',
+  opdateret     timestamptz not null default now(),
+  unique (aktivitet_id, retning),
+  check ((status = 'tildelt') = (familie_id is not null))
+);
+
+-- Deltagelse pr. barn: status fra Holdsport + forældrenes eget valg til kørslen.
+create table if not exists deltagelse (
+  aktivitet_id     bigint not null references aktiviteter(id) on delete cascade,
+  familie_id       smallint not null references familier(id) on delete cascade,
+  holdsport_status smallint,          -- 1 tilmeldt, 2 frameldt, andet/null = ukendt
+  koersel          text check (koersel in ('med','ikke_med')),  -- null = følger Holdsport
+  opdateret        timestamptz not null default now(),
+  primary key (aktivitet_id, familie_id)
+);
+
+-- Beskedtråd pr. aktivitet.
+create table if not exists beskeder (
+  id            bigserial primary key,
+  aktivitet_id  bigint not null references aktiviteter(id) on delete cascade,
+  email         text not null,
+  navn          text not null,
+  tekst         text not null check (length(tekst) between 1 and 2000),
+  oprettet      timestamptz not null default now()
+);
+create index if not exists beskeder_akt on beskeder(aktivitet_id, oprettet);
+
+-- ── Hjælpefunktioner ─────────────────────────────────────────────────
+
+create or replace function min_email() returns text
+language sql stable as $$ select lower(coalesce(auth.jwt() ->> 'email', '')) $$;
+
+create or replace function er_medlem() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from medlemmer where email = min_email()) $$;
+
+create or replace function er_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select admin from medlemmer where email = min_email()), false) $$;
+
+create or replace function min_familie() returns smallint
+language sql stable security definer set search_path = public as $$
+  select familie_id from medlemmer where email = min_email() $$;
+
+-- ── Adgang (Row Level Security) ─────────────────────────────────────
+-- Kun medlemmer kan læse. Ændringer sker gennem funktionerne nedenfor.
+
+alter table familier    enable row level security;
+alter table medlemmer   enable row level security;
+alter table aktiviteter enable row level security;
+alter table ture        enable row level security;
+alter table deltagelse  enable row level security;
+alter table beskeder    enable row level security;
+
+do $$ declare t text; begin
+  foreach t in array array['familier','medlemmer','aktiviteter','ture','deltagelse','beskeder'] loop
+    execute format('drop policy if exists laes on %I', t);
+    execute format('create policy laes on %I for select to authenticated using (er_medlem())', t);
+  end loop;
+end $$;
+
+drop policy if exists skriv on beskeder;
+create policy skriv on beskeder for insert to authenticated
+  with check (er_medlem() and email = min_email());
+drop policy if exists slet on beskeder;
+create policy slet on beskeder for delete to authenticated
+  using (email = min_email() or er_admin());
+
+revoke all on familier, medlemmer, aktiviteter, ture, deltagelse, beskeder from anon;
+revoke insert, update, delete on familier, medlemmer, aktiviteter, ture, deltagelse from authenticated;
+grant select on familier, medlemmer, aktiviteter, ture, deltagelse, beskeder to authenticated;
+grant insert, delete on beskeder to authenticated;
+grant usage on sequence beskeder_id_seq to authenticated;
+-- Synkroniseringen fra GitHub bruger service_role-nøglen.
+grant all on familier, medlemmer, aktiviteter, ture, deltagelse, beskeder to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+-- ── Handlinger ──────────────────────────────────────────────────────
+
+-- Tag en ledig eller udbudt tur. Først til mølle.
+create or replace function tag_tur(p_tur bigint) returns ture
+language plpgsql security definer set search_path = public as $$
+declare r ture;
+begin
+  if not er_medlem() then raise exception 'Ikke logget ind som forælder'; end if;
+  update ture set familie_id = min_familie(), status = 'tildelt', udbudt_af = null,
+                  hentes_kl = null, klar_kl = null, note = '', opdateret = now()
+   where id = p_tur and status in ('aaben','udbudt')
+  returning * into r;
+  if r.id is null then raise exception 'Turen er allerede taget'; end if;
+  return r;
+end $$;
+
+-- Meld fra og udbyd sin tur.
+create or replace function udbyd_tur(p_tur bigint) returns ture
+language plpgsql security definer set search_path = public as $$
+declare r ture;
+begin
+  update ture set udbudt_af = familie_id, familie_id = null, status = 'udbudt',
+                  hentes_kl = null, klar_kl = null, note = '', opdateret = now()
+   where id = p_tur and status = 'tildelt' and (familie_id = min_familie() or er_admin())
+  returning * into r;
+  if r.id is null then raise exception 'Du kan kun udbyde din egen tur'; end if;
+  return r;
+end $$;
+
+-- Tildel en tur til en bestemt familie, fx efter en aftale i tråden.
+-- Må bruges af admin, af den der har turen, og af alle når turen er ledig.
+create or replace function tildel_tur(p_tur bigint, p_familie int) returns ture
+language plpgsql security definer set search_path = public as $$
+declare r ture;
+begin
+  if not er_medlem() then raise exception 'Ikke logget ind som forælder'; end if;
+  update ture set familie_id = p_familie, status = 'tildelt', udbudt_af = null,
+                  hentes_kl = null, klar_kl = null, note = '', opdateret = now()
+   where id = p_tur
+     and (er_admin() or status in ('aaben','udbudt') or familie_id = min_familie())
+  returning * into r;
+  if r.id is null then raise exception 'Du kan ikke ændre den tur'; end if;
+  return r;
+end $$;
+
+-- Del "begge veje" op i ud og hjem. Begge beholdes af samme familie,
+-- og p_udbyd ('ud' eller 'hjem') kan straks udbydes.
+create or replace function del_tur(p_aktivitet bigint, p_udbyd text default null) returns setof ture
+language plpgsql security definer set search_path = public as $$
+declare b ture;
+begin
+  select * into b from ture where aktivitet_id = p_aktivitet and retning = 'begge' for update;
+  if b.id is null then raise exception 'Turen er allerede delt'; end if;
+  if not (er_admin() or b.familie_id = min_familie() or (b.status <> 'tildelt' and er_medlem())) then
+    raise exception 'Du kan ikke dele den tur';
+  end if;
+  delete from ture where id = b.id;
+  insert into ture (aktivitet_id, retning, familie_id, status, udbudt_af, hentes_kl, klar_kl, note)
+  values (p_aktivitet, 'ud',   b.familie_id, b.status, b.udbudt_af, b.hentes_kl, b.klar_kl, b.note),
+         (p_aktivitet, 'hjem', b.familie_id, b.status, b.udbudt_af, null, null, '');
+  if p_udbyd in ('ud','hjem') and b.status = 'tildelt' then
+    update ture set udbudt_af = familie_id, familie_id = null, status = 'udbudt'
+     where aktivitet_id = p_aktivitet and retning = p_udbyd;
+  end if;
+  return query select * from ture where aktivitet_id = p_aktivitet order by retning desc;
+end $$;
+
+-- Saml ud og hjem igen, når samme familie har begge.
+create or replace function saml_tur(p_aktivitet bigint) returns ture
+language plpgsql security definer set search_path = public as $$
+declare u ture; h ture; r ture;
+begin
+  select * into u from ture where aktivitet_id = p_aktivitet and retning = 'ud';
+  select * into h from ture where aktivitet_id = p_aktivitet and retning = 'hjem';
+  if u.id is null or h.id is null then raise exception 'Turen er ikke delt'; end if;
+  if u.status <> h.status or u.familie_id is distinct from h.familie_id then
+    raise exception 'Ud og hjem skal have samme status for at blive samlet';
+  end if;
+  if not (er_admin() or u.familie_id = min_familie() or (u.status <> 'tildelt' and er_medlem())) then
+    raise exception 'Du kan ikke samle den tur';
+  end if;
+  delete from ture where aktivitet_id = p_aktivitet;
+  insert into ture (aktivitet_id, retning, familie_id, status, udbudt_af, hentes_kl, klar_kl, note)
+  values (p_aktivitet, 'begge', u.familie_id, u.status, u.udbudt_af, u.hentes_kl, u.klar_kl, u.note)
+  returning * into r;
+  return r;
+end $$;
+
+-- Chaufførens note: hvornår der hentes i området, og hvornår børnene skal stå klar.
+create or replace function saet_note(p_tur bigint, p_hentes time, p_klar time, p_note text) returns ture
+language plpgsql security definer set search_path = public as $$
+declare r ture;
+begin
+  update ture set hentes_kl = p_hentes, klar_kl = p_klar, note = left(coalesce(p_note, ''), 500), opdateret = now()
+   where id = p_tur and status = 'tildelt' and (familie_id = min_familie() or er_admin())
+  returning * into r;
+  if r.id is null then raise exception 'Kun den der kører, kan skrive noten'; end if;
+  return r;
+end $$;
+
+-- Tilmeld/frameld sit eget barn til kørslen (null = følg Holdsport).
+create or replace function saet_koersel(p_aktivitet bigint, p_valg text) returns deltagelse
+language plpgsql security definer set search_path = public as $$
+declare r deltagelse; f smallint := min_familie();
+begin
+  if f is null then raise exception 'Ikke logget ind som forælder'; end if;
+  if p_valg is not null and p_valg not in ('med','ikke_med') then raise exception 'Ugyldigt valg'; end if;
+  insert into deltagelse (aktivitet_id, familie_id, koersel) values (p_aktivitet, f, p_valg)
+  on conflict (aktivitet_id, familie_id) do update set koersel = excluded.koersel, opdateret = now()
+  returning * into r;
+  return r;
+end $$;
+
+-- Admin: tilføj eller fjern forældre.
+create or replace function gem_medlem(p_email text, p_familie int, p_navn text, p_admin boolean default false) returns medlemmer
+language plpgsql security definer set search_path = public as $$
+declare r medlemmer;
+begin
+  if not er_admin() then raise exception 'Kun admin'; end if;
+  insert into medlemmer (email, familie_id, navn, admin) values (lower(trim(p_email)), p_familie, trim(p_navn), p_admin)
+  on conflict (email) do update set familie_id = excluded.familie_id, navn = excluded.navn, admin = excluded.admin
+  returning * into r;
+  return r;
+end $$;
+
+create or replace function fjern_medlem(p_email text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not er_admin() then raise exception 'Kun admin'; end if;
+  if lower(p_email) = min_email() then raise exception 'Du kan ikke fjerne dig selv'; end if;
+  delete from medlemmer where email = lower(p_email);
+end $$;
+
+revoke execute on all functions in schema public from anon, public;
+grant execute on function tag_tur, udbyd_tur, tildel_tur, del_tur, saml_tur, saet_note,
+  saet_koersel, gem_medlem, fjern_medlem, er_medlem, er_admin, min_familie, min_email to authenticated;
+
+-- ── Live-opdatering i appen ─────────────────────────────────────────
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin alter publication supabase_realtime add table ture, deltagelse, beskeder;
+    exception when duplicate_object then null; end;
+  end if;
+end $$;

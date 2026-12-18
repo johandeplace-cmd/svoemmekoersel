@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Fælles kørsel til svømning: hvem kører, hvem skal med, og hvornår børnene skal stå klar.">
+<meta name="theme-color" content="#1c1a18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Svømmekørsel">
+<title>Svømmekørsel</title>
+<meta name="claude:search" content="En mobilvenlig app hvor forældre fordeler kørsel til svømmetræning. Man ser hvem der kører, hvilke børn der skal med, tager ledige ture, udbyder sine egne, deler ud- og hjemtur, skriver afhentningstider og skriver i en tråd pr. aktivitet. Plakatagtigt design med vandblå og orange flader på avispapir.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,900&family=Archivo:wght@400;600&family=Archivo+Narrow:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="container">
+    <p class="wordmark">Svømmekørsel</p>
+    <div class="who-am-i" id="mig"></div>
+  </div>
+</header>
+
+<nav class="views container" id="views" aria-label="Visninger" hidden>
+  <a href="#plan" data-v="plan">Plan</a>
+  <a href="#ledige" data-v="ledige">Ledige ture <span id="ledige-antal"></span></a>
+  <a href="#mine" data-v="mine">Mine ture</a>
+  <a href="#foraeldre" data-v="foraeldre" id="admin-link" hidden>Forældre</a>
+</nav>
+
+<main class="container" id="app" aria-live="polite">
+  <div class="week skeleton" aria-hidden="true">
+    <h2>Henter</h2>
+    <ul class="lanes">
+      <li class="lane"><span class="d">00</span><span class="mid">00.00 til 00.00</span><span>Familie</span></li>
+      <li class="lane"><span class="d">00</span><span class="mid">00.00 til 00.00</span><span>Familie</span></li>
+    </ul>
+  </div>
+  <noscript><div class="state"><h2>Slå JavaScript til</h2><p>Appen kræver JavaScript.</p></div></noscript>
+</main>
+
+<footer class="container" id="fod"></footer>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

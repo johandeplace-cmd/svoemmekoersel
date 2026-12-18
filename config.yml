@@ -1,0 +1,18 @@
+# ─────────────────────────────────────────────────────────────
+#  Svømmekørsel – indstillinger for hentning fra Holdsport
+#  Familier, børn og forældre ligger i databasen (Supabase),
+#  så der ligger ingen navne her i repoet.
+# ─────────────────────────────────────────────────────────────
+
+hold_id: 856615        # Holdsport-holdets id
+dage_frem: 60          # hvor mange dage frem der hentes
+
+# Almindelige træninger: aktiviteter på disse dage, hvis navn indeholder et af ordene.
+# De tildeles familien med den faste dag (sat i databasen). Søndag har ingen fast familie
+# og står derfor som ledig. Alt andet (fx tirsdagstræning, stævner, juleafslutning) er
+# ekstra aktiviteter, som forældrene byder ind på.
+koeredage: [man, ons, fre, søn]
+fast_ord: ["træning"]
+
+# Aktiviteter hvis navn indeholder et af disse ord, springes helt over.
+spring_over: ["aflyst"]

@@ -1,0 +1,38 @@
+name: Hent fra Holdsport
+
+on:
+  schedule:
+    - cron: "7 5,11,15,19 * * *"   # fire gange dagligt (UTC)
+  push:
+    paths: ["config.yml", "scripts/**"]
+  workflow_dispatch:
+    inputs:
+      vis_hold:
+        description: "Vis mine Holdsport-hold og deres id"
+        type: boolean
+        default: false
+
+concurrency:
+  group: synk
+  cancel-in-progress: false
+
+jobs:
+  synk:
+    runs-on: ubuntu-latest
+    env:
+      HOLDSPORT_BRUGER: ${{ secrets.HOLDSPORT_BRUGER }}
+      HOLDSPORT_KODE: ${{ secrets.HOLDSPORT_KODE }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: Vis hold
+        if: ${{ inputs.vis_hold }}
+        run: python scripts/synk.py --vis-hold
+      - name: Hent fra Holdsport til databasen
+        if: ${{ !inputs.vis_hold }}
+        run: python scripts/synk.py

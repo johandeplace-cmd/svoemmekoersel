@@ -1,0 +1,54 @@
+# Svømmekørsel
+
+Fælles kørsel til svømning for en lille gruppe forældre. Holdets aktiviteter og
+børnenes til- og frameldinger hentes fra Holdsport. Forældrene logger ind med et
+link på mail og kan:
+
+- se hvem der kører, og hvilke børn der skal med
+- melde fra og udbyde deres tur, eller tage en ledig tur (først til mølle)
+- dele en tur op, så én kører ud og en anden hjem
+- skrive hvornår de henter i området, og hvornår børnene skal stå klar
+- tilmelde eller framelde deres barn kørslen, hvis Holdsport ikke siger det
+- skrive i en tråd ved hver aktivitet
+
+Træninger på en familie med fast dag tildeles den familie. Alt andet står som
+ledigt, til nogen tager det.
+
+## Sådan hænger det sammen
+
+| Del | Hvor |
+|---|---|
+| Appen (HTML, CSS, JS) | `docs/`, vist med GitHub Pages |
+| Database, login og regler | Supabase, `supabase/schema.sql` |
+| Hentning fra Holdsport | GitHub Actions, `scripts/synk.py`, fire gange dagligt |
+
+Der ligger ingen navne, mails eller planer i repoet. De ligger i databasen bag login.
+
+## Opsætning
+
+### 1. Supabase
+1. Opret et gratis projekt på [supabase.com](https://supabase.com) (region: Frankfurt eller Stockholm).
+2. **SQL Editor → New query**: indsæt hele `supabase/schema.sql` og tryk **Run**.
+3. Ny query: indsæt dine familier (skabelon i `supabase/familier.eksempel.sql`) med din egen mail som admin, og tryk **Run**.
+4. **Authentication → URL Configuration**: sæt *Site URL* til appens adresse, fx `https://BRUGER.github.io/svoemmekoersel/`.
+
+### 2. GitHub
+1. **Settings → Secrets and variables → Actions**, tilføj:
+   - `SUPABASE_URL`: fra Supabase **Project Settings → API**
+   - `SUPABASE_SERVICE_KEY`: *service_role*-nøglen samme sted. Den er hemmelig og må kun ligge her.
+   - `HOLDSPORT_BRUGER` og `HOLDSPORT_KODE`
+2. Skriv projektets URL og *anon*-nøglen i `docs/config.js`. Anon-nøglen er offentlig.
+3. **Actions → Hent fra Holdsport → Run workflow**.
+4. **Settings → Pages**: *Deploy from a branch*, `main`, mappe `/docs`.
+
+### 3. Forældre
+Log ind i appen med din mail, gå til **Forældre** og tilføj de andre med navn, mail og barn.
+
+## Test uden database
+
+Med tomme felter i `docs/config.js` kører appen med eksempeldata, og man kan skifte
+mellem forældre øverst for at se det fra deres side.
+
+```bash
+python -m http.server -d docs
+```
