@@ -35,6 +35,8 @@ window.SVK_DEMO_API = () => {
     demo: true,
     async email() { return mig; },
     async login() {}, async logout() {},
+    async inviter(email) { const m = D.medlemmer.find(x => x.email === email); if (m) m.inviteret = new Date().toISOString(); },
+    async medlemStatus() { return kopi(D.medlemmer.map(m => ({ email: m.email, inviteret: m.inviteret || null, mail_sendt: null, sidst_inde: m.sidst_inde || null }))); },
     async hent() { return kopi({ familier: D.familier, medlemmer: D.medlemmer, aktiviteter: D.aktiviteter, ture: D.ture, deltagelse: D.deltagelse, beskeder: D.beskeder.map(b => ({ aktivitet_id: b.aktivitet_id })) }); },
     async beskeder(aid) { return kopi(D.beskeder.filter(b => b.aktivitet_id === aid)); },
     async skriv(aid, tekst, m) { D.beskeder.push({ id: næste++, aktivitet_id: aid, email: m.email, navn: m.navn, tekst, oprettet: new Date().toISOString() }); },
@@ -54,7 +56,7 @@ window.SVK_DEMO_API = () => {
       { id: 3, barn: "Barn 3", foraeldre: "Forældre 3", fast_dag: 4 },
       { id: 4, barn: "Barn 4", foraeldre: "Forældre 4", fast_dag: null },
     ];
-    const medlemmer = familier.map(f => ({ email: `forælder${f.id}@eksempel.dk`, familie_id: f.id, navn: `Forælder ${f.id}`, admin: f.id === 1 }));
+    const medlemmer = familier.map(f => ({ email: `forælder${f.id}@eksempel.dk`, familie_id: f.id, navn: `Forælder ${f.id}`, admin: f.id === 1, sidst_inde: f.id <= 2 ? new Date(Date.now() - f.id * 36e5).toISOString() : null }));
     const plan = { 1: ["Mandagstræning", 16, 30, 120], 2: ["Tirsdagstræning", 18, 0, 60], 3: ["Onsdagstræning", 18, 0, 90], 5: ["Fredagstræning", 17, 15, 75], 0: ["Søndagstræning", 14, 0, 120] };
     const aktiviteter = [], tur = [], deltagelse = [];
     const d = new Date(); d.setHours(0, 0, 0, 0);

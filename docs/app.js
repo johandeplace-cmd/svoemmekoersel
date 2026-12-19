@@ -16,8 +16,9 @@ const tidSiden = d => { const m = Math.round((Date.now() - d) / 6e4); return m <
 function supabaseApi(c) {
   const token = c.testToken;
   const sb = supabase.createClient(c.supabaseUrl, c.supabaseAnonKey,
-    token ? { accessToken: async () => token } : { auth: { persistSession: true, detectSessionInUrl: true, flowType: "pkce" } });
+    token ? { accessToken: async () => token } : { auth: { persistSession: true, detectSessionInUrl: true, flowType: "implicit" } });
   const ok = r => { if (r.error) throw new Error(r.error.message); return r.data; };
+  let inviterKlient;
   return {
     demo: false,
     async email() {
@@ -29,6 +30,15 @@ function supabaseApi(c) {
       ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
     },
     async logout() { if (!token) await sb.auth.signOut(); },
+    // Sender et login-link til en anden forælder (admin). Linket virker på alle enheder.
+    async inviter(email) {
+      // Egen klient uden gemt login, så admins egen session ikke berøres.
+      inviterKlient ||= supabase.createClient(c.supabaseUrl, c.supabaseAnonKey,
+        { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit", storageKey: "svk-inviter" } });
+      ok(await inviterKlient.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
+      ok(await sb.rpc("marker_inviteret", { p_email: email }));
+    },
+    async medlemStatus() { return ok(await sb.rpc("medlem_status")); },
     async hent() {
       const fra = new Date(Date.now() - 6 * 36e5).toISOString();
       const [f, m, a] = await Promise.all([
@@ -55,7 +65,7 @@ const C = window.SVK || {};
 const api = C.supabaseUrl && C.supabaseAnonKey ? supabaseApi(C) : window.SVK_DEMO_API();
 
 // ── Tilstand ──────────────────────────────────────────────────────────
-const S = { mig: null, fam: {}, familier: [], akt: [], ture: {}, delt: {}, nBesk: {}, medlemmer: [], aaben: new Set(), traad: {}, noteForm: new Set(), fejl: "" };
+const S = { mig: null, fam: {}, familier: [], akt: [], ture: {}, delt: {}, nBesk: {}, medlemmer: [], aaben: new Set(), traad: {}, noteForm: new Set(), fejl: "", status: null, besked: "" };
 
 async function hent() {
   const d = await api.hent();
@@ -192,19 +202,49 @@ function plakat(a) {
     <button type="button" class="btn btn--secondary" data-a="vis" data-aid="${a.id}">Se kørsel og beskeder</button></section>`;
 }
 
+const tid = d => d ? `${dato(new Date(d))} kl. ${kl(new Date(d))}` : "";
+function medlemStatus(m) {
+  const st = (S.status || []).find(x => x.email === m.email) || {};
+  const sendt = [st.inviteret, st.mail_sendt].filter(Boolean).sort().at(-1);
+  if (st.sidst_inde) return { k: "ok", t: "Har adgang", d: `Sidst logget ind ${tid(st.sidst_inde)}` };
+  if (sendt) return { k: "sendt", t: "Invitation sendt", d: `${tid(sendt)}. Har ikke logget ind endnu` };
+  return { k: "ingen", t: "Ikke inviteret", d: "Har ikke fået en login-mail" };
+}
+
 function foraeldre() {
   if (!S.mig?.admin) return `<div class="state"><h2>Kun for admin</h2></div>`;
+  if (S.status === null) { hentStatus(); }
+  const rk = S.medlemmer.slice().sort((a, b) => a.familie_id - b.familie_id || a.navn.localeCompare(b.navn, "da"));
+  const n = { ok: 0, sendt: 0, ingen: 0 }; rk.forEach(m => n[medlemStatus(m).k]++);
   return `<section class="admin"><h2>Forældre med adgang</h2>
-    <table><thead><tr><th>Navn</th><th>Mail</th><th>Barn</th><th></th></tr></thead><tbody>${S.medlemmer.map(m => `<tr>
-      <td>${esc(m.navn)}${m.admin ? " (admin)" : ""}</td><td>${esc(m.email)}</td><td>${esc(famNavn(m.familie_id))}</td>
-      <td>${m.email === S.email ? "" : `<button type="button" class="btn btn--secondary" data-a="fjern" data-e="${esc(m.email)}">Fjern</button>`}</td></tr>`).join("")}</tbody></table>
+    <p class="summary">${n.ok} har adgang, ${n.sendt} er inviteret men ikke logget ind, ${n.ingen} er ikke inviteret.</p>
+    ${S.besked ? `<p class="state" role="status">${esc(S.besked)}</p>` : ""}
+    <ul class="members">${rk.map(m => { const st = medlemStatus(m), mig = m.email === S.email;
+      return `<li class="member" data-s="${st.k}">
+        <div class="member-who"><span><b>${esc(m.navn)}</b>${m.admin ? " (admin)" : ""}</span><span class="muted">${esc(famNavn(m.familie_id))}, ${esc(m.email)}</span></div>
+        <div class="member-state"><span class="pill" data-s="${st.k}">${st.t}</span><small>${esc(st.d)}</small></div>
+        <div class="member-act">${mig ? "" : `<button type="button" class="btn ${st.k === "ingen" ? "btn--primary" : "btn--secondary"}" data-a="inviter" data-e="${esc(m.email)}">${st.k === "ingen" ? "Send invitation" : "Send igen"}</button>
+          <button type="button" class="btn btn--secondary" data-a="fjern" data-e="${esc(m.email)}">Fjern</button>`}</div></li>`; }).join("")}</ul>
     <form class="memberform" id="nyt-medlem"><h3>Tilføj forælder</h3>
       <label>Navn<input name="navn" id="nm-navn" required autocomplete="off"></label>
       <label>Mail<input name="email" id="nm-mail" type="email" inputmode="email" required autocomplete="off"></label>
       <label>Barn<select name="familie" id="nm-fam">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}</select></label>
+      <label class="check"><input type="checkbox" name="inviter" id="nm-inviter" checked> Send invitation med det samme</label>
       <label class="check"><input type="checkbox" name="admin" id="nm-admin"> Må også administrere</label>
       <button type="submit" class="btn btn--primary">Tilføj</button>
-      <p class="muted">Forælderen logger ind med et link, som sendes til mailen.</p></form></section>`;
+      <p class="muted">Invitationen er en mail med et login-link. Forælderen kan også selv bede om et link på forsiden.</p></form></section>`;
+}
+
+async function hentStatus() {
+  try { S.status = await api.medlemStatus(); }
+  catch (e) { S.status = []; S.besked = `Kunne ikke hente status: ${e.message}`; }
+  if ((location.hash.slice(1) || "plan") === "foraeldre") tegn();
+}
+
+async function inviter(email) {
+  try { await api.inviter(email); S.besked = `Invitation sendt til ${email}.`; }
+  catch (e) { S.besked = /rate|limit|seconds/i.test(e.message) ? `Vent et minut, før du sender til ${email} igen.` : `Invitationen kunne ikke sendes: ${e.message}`; }
+  await hentStatus();
 }
 
 function tegn() {
@@ -271,7 +311,8 @@ document.addEventListener("click", async e => {
     case "saml": return gør("saml_tur", { p_aktivitet: aid });
     case "kors": return gør("saet_koersel", { p_aktivitet: aid, p_valg: b.dataset.v || null });
     case "note": S.noteForm.has(tid) ? S.noteForm.delete(tid) : S.noteForm.add(tid); tegn(); break;
-    case "fjern": return gør("fjern_medlem", { p_email: b.dataset.e });
+    case "fjern": S.status = null; return gør("fjern_medlem", { p_email: b.dataset.e });
+    case "inviter": b.disabled = true; b.textContent = "Sender"; return inviter(b.dataset.e);
     case "logud": await api.logout(); location.reload(); break;
     case "skift": break;
   }
@@ -298,11 +339,14 @@ document.addEventListener("submit", async e => {
     try { await api.skriv(aid, tekst, S.mig); S.nBesk[aid] = (S.nBesk[aid] || 0) + 1; await aabnTraad(aid); }
     catch (err) { S.fejl = err.message; tegn(); }
   } else if (f.id === "nyt-medlem") {
-    gør("gem_medlem", { p_email: f.email.value, p_familie: Number(f.familie.value), p_navn: f.navn.value, p_admin: f.admin.checked });
+    const mail = f.email.value.trim().toLowerCase(), send = f.inviter.checked;
+    S.besked = "";
+    await gør("gem_medlem", { p_email: mail, p_familie: Number(f.familie.value), p_navn: f.navn.value, p_admin: f.admin.checked });
+    if (!S.fejl) { if (send) await inviter(mail); else { S.besked = `${mail} er tilføjet.`; await hentStatus(); } }
   }
 });
 
-window.addEventListener("hashchange", () => { if (S.mig) tegn(); });
+window.addEventListener("hashchange", () => { if (!S.mig) return; if (location.hash === "#foraeldre") { S.status = null; S.besked = ""; } tegn(); });
 
 let ventende;
 async function start() {
