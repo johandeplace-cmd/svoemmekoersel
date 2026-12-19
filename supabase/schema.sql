@@ -291,8 +291,23 @@ begin
      order by m.familie_id, m.navn;
 end $$;
 
-revoke execute on function marker_inviteret, medlem_status from anon, public;
-grant execute on function marker_inviteret, medlem_status to authenticated;
+-- Admin ser, hvem der har prøvet at logge ind uden at være tilføjet.
+create or replace function adgangsanmodninger()
+returns table (email text, foerste timestamptz, seneste timestamptz)
+language plpgsql stable security definer set search_path = public, auth as $$
+begin
+  if not er_admin() then raise exception 'Kun admin'; end if;
+  return query
+    select lower(u.email)::text, u.created_at,
+           greatest(u.created_at, u.confirmation_sent_at, u.recovery_sent_at, u.last_sign_in_at)
+      from auth.users u
+     where u.email is not null
+       and not exists (select 1 from medlemmer m where m.email = lower(u.email))
+     order by 3 desc;
+end $$;
+
+revoke execute on function marker_inviteret, medlem_status, adgangsanmodninger from anon, public;
+grant execute on function marker_inviteret, medlem_status, adgangsanmodninger to authenticated;
 
 -- ── Live-opdatering i appen ─────────────────────────────────────────
 do $$ begin

@@ -38,7 +38,10 @@ function supabaseApi(c) {
       ok(await inviterKlient.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
       ok(await sb.rpc("marker_inviteret", { p_email: email }));
     },
-    async medlemStatus() { return ok(await sb.rpc("medlem_status")); },
+    async medlemStatus() {
+      const [status, anmodninger] = await Promise.all([sb.rpc("medlem_status"), sb.rpc("adgangsanmodninger")]).then(r => r.map(ok));
+      return { status, anmodninger };
+    },
     async hent() {
       const fra = new Date(Date.now() - 6 * 36e5).toISOString();
       const [f, m, a] = await Promise.all([
@@ -219,6 +222,12 @@ function foraeldre() {
   return `<section class="admin"><h2>Forældre med adgang</h2>
     <p class="summary">${n.ok} har adgang, ${n.sendt} er inviteret men ikke logget ind, ${n.ingen} er ikke inviteret.</p>
     ${S.besked ? `<p class="state" role="status">${esc(S.besked)}</p>` : ""}
+    ${(S.anmod || []).length ? `<section class="requests" aria-labelledby="anmod-h"><h3 id="anmod-h">Har bedt om adgang</h3>
+      <p class="muted">Har prøvet at logge ind, men er ikke tilføjet. Vælg barn og giv adgang.</p>
+      <ul class="members">${S.anmod.map((a, i) => `<li class="member" data-s="anmod"><div class="member-who"><b>${esc(a.email)}</b><span class="muted">Seneste forsøg ${tid(a.seneste)}</span></div>
+        <form class="grantform" data-e="${esc(a.email)}"><label>Navn<input type="text" name="navn" id="an-navn-${i}" required autocomplete="off"></label>
+          <label>Barn<select name="familie" id="an-fam-${i}">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)}</option>`).join("")}</select></label>
+          <button type="submit" class="btn btn--primary">Giv adgang</button></form></li>`).join("")}</ul></section>` : ""}
     <ul class="members">${rk.map(m => { const st = medlemStatus(m), mig = m.email === S.email;
       return `<li class="member" data-s="${st.k}">
         <div class="member-who"><span><b>${esc(m.navn)}</b>${m.admin ? " (admin)" : ""}</span><span class="muted">${esc(famNavn(m.familie_id))}, ${esc(m.email)}</span></div>
@@ -226,7 +235,7 @@ function foraeldre() {
         <div class="member-act">${mig ? "" : `<button type="button" class="btn ${st.k === "ingen" ? "btn--primary" : "btn--secondary"}" data-a="inviter" data-e="${esc(m.email)}">${st.k === "ingen" ? "Send invitation" : "Send igen"}</button>
           <button type="button" class="btn btn--secondary" data-a="fjern" data-e="${esc(m.email)}">Fjern</button>`}</div></li>`; }).join("")}</ul>
     <form class="memberform" id="nyt-medlem"><h3>Tilføj forælder</h3>
-      <label>Navn<input name="navn" id="nm-navn" required autocomplete="off"></label>
+      <label>Navn<input type="text" name="navn" id="nm-navn" required autocomplete="off"></label>
       <label>Mail<input name="email" id="nm-mail" type="email" inputmode="email" required autocomplete="off"></label>
       <label>Barn<select name="familie" id="nm-fam">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}</select></label>
       <label class="check"><input type="checkbox" name="inviter" id="nm-inviter" checked> Send invitation med det samme</label>
@@ -236,8 +245,8 @@ function foraeldre() {
 }
 
 async function hentStatus() {
-  try { S.status = await api.medlemStatus(); }
-  catch (e) { S.status = []; S.besked = `Kunne ikke hente status: ${e.message}`; }
+  try { const r = await api.medlemStatus(); S.status = r.status; S.anmod = r.anmodninger; }
+  catch (e) { S.status = []; S.anmod = []; S.besked = `Kunne ikke hente status: ${e.message}`; }
   if ((location.hash.slice(1) || "plan") === "foraeldre") tegn();
 }
 
@@ -338,6 +347,10 @@ document.addEventListener("submit", async e => {
     const knap = f.querySelector("button"); knap.disabled = true;
     try { await api.skriv(aid, tekst, S.mig); S.nBesk[aid] = (S.nBesk[aid] || 0) + 1; await aabnTraad(aid); }
     catch (err) { S.fejl = err.message; tegn(); }
+  } else if (f.classList.contains("grantform")) {
+    const mail = f.dataset.e;
+    await gør("gem_medlem", { p_email: mail, p_familie: Number(f.familie.value), p_navn: f.navn.value, p_admin: false });
+    if (!S.fejl) await inviter(mail);
   } else if (f.id === "nyt-medlem") {
     const mail = f.email.value.trim().toLowerCase(), send = f.inviter.checked;
     S.besked = "";

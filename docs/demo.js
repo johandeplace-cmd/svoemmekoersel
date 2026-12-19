@@ -36,7 +36,7 @@ window.SVK_DEMO_API = () => {
     async email() { return mig; },
     async login() {}, async logout() {},
     async inviter(email) { const m = D.medlemmer.find(x => x.email === email); if (m) m.inviteret = new Date().toISOString(); },
-    async medlemStatus() { return kopi(D.medlemmer.map(m => ({ email: m.email, inviteret: m.inviteret || null, mail_sendt: null, sidst_inde: m.sidst_inde || null }))); },
+    async medlemStatus() { return kopi({ status: D.medlemmer.map(m => ({ email: m.email, inviteret: m.inviteret || null, mail_sendt: null, sidst_inde: m.sidst_inde || null })), anmodninger: [] }); },
     async hent() { return kopi({ familier: D.familier, medlemmer: D.medlemmer, aktiviteter: D.aktiviteter, ture: D.ture, deltagelse: D.deltagelse, beskeder: D.beskeder.map(b => ({ aktivitet_id: b.aktivitet_id })) }); },
     async beskeder(aid) { return kopi(D.beskeder.filter(b => b.aktivitet_id === aid)); },
     async skriv(aid, tekst, m) { D.beskeder.push({ id: næste++, aktivitet_id: aid, email: m.email, navn: m.navn, tekst, oprettet: new Date().toISOString() }); },
