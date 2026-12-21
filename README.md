@@ -20,7 +20,7 @@ ledigt, til nogen tager det.
 |---|---|
 | Appen (HTML, CSS, JS) | `docs/`, vist med GitHub Pages |
 | Database, login og regler | Supabase, `supabase/schema.sql` |
-| Hentning fra Holdsport | GitHub Actions, `scripts/synk.py`, fire gange dagligt |
+| Hentning fra Holdsport | GitHub Actions, `scripts/synk.py`, hvert kvarter kl. 5–23 |
 
 Der ligger ingen navne, mails eller planer i repoet. De ligger i databasen bag login.
 

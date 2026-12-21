@@ -80,6 +80,7 @@ async function hent() {
   S.delt = {}; for (const x of d.deltagelse) (S.delt[x.aktivitet_id] ||= {})[x.familie_id] = x;
   S.nBesk = {}; for (const b of d.beskeder) S.nBesk[b.aktivitet_id] = (S.nBesk[b.aktivitet_id] || 0) + 1;
   S.mig = S.medlemmer.find(m => m.email === S.email) || null;
+  S.synk = d.aktiviteter.reduce((m, x) => x.opdateret > m ? x.opdateret : m, "");
 }
 
 const famNavn = id => S.fam[id]?.barn ?? "?";
@@ -271,7 +272,7 @@ function tegn() {
   else if (v === "mine") html += liste(kommende.filter(a => (S.ture[a.id] || []).some(erMin)), ["Ingen ture", "Din familie har ingen ture i den kommende periode."]);
   else {
     const n = kommende.find(a => !a.aflyst && (S.ture[a.id] || []).some(erMin)) || kommende.find(a => !a.aflyst);
-    html += (n ? plakat(n) : "") + liste(kommende, ["Ingen aktiviteter", "Der er ingen aktiviteter fra Holdsport i den kommende periode. Listen opdateres fire gange om dagen."]);
+    html += (n ? plakat(n) : "") + liste(kommende, ["Ingen aktiviteter", "Der er ingen aktiviteter fra Holdsport i den kommende periode. Listen opdateres hvert kvarter."]);
   }
   $("#app").innerHTML = html;
   $("#app").setAttribute("aria-busy", "false");
@@ -281,7 +282,7 @@ function header() {
   $("#mig").innerHTML = S.mig ? `<span>${esc(S.mig.navn)}, ${esc(famNavn(S.mig.familie_id))}s familie</span>${
     api.demo ? api.skiftHtml(S.mig.email) : `<button type="button" class="linkbtn" data-a="logud">Log ud</button>`}` : "";
   $("#views").hidden = !S.mig;
-  $("#fod").innerHTML = `<p>${api.demo ? "Demo med eksempeldata. Intet gemmes. " : ""}Tider og til- og frameldinger hentes fra Holdsport fire gange om dagen.</p>`;
+  $("#fod").innerHTML = `<p>${api.demo ? "Demo med eksempeldata. Intet gemmes. " : ""}Tider og til- og frameldinger hentes fra Holdsport hvert kvarter mellem kl. 5 og 23.${S.synk ? ` Sidst hentet ${dato(new Date(S.synk))} kl. ${kl(new Date(S.synk))}.` : ""}</p>`;
 }
 
 function loginSide(besked) {
