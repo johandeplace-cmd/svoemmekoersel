@@ -2,7 +2,7 @@ name: Hent fra Holdsport
 
 on:
   schedule:
-    - cron: "*/15 4-21 * * *"   # hvert kvarter kl. 5–23 dansk tid (GitHub kan forsinke enkelte kørsler)
+    - cron: "7,22,37,52 4-21 * * *"   # hvert kvarter kl. 5–23 dansk tid (skæve minutter, så GitHub ikke springer over)
   push:
     paths: ["config.yml", "scripts/**"]
   workflow_dispatch:
