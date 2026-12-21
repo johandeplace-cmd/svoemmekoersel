@@ -104,6 +104,7 @@ const minFrameldt = aid => S.mig && barnStatus(aid, S.mig.familie_id).v === "ikk
 // ── Visning ───────────────────────────────────────────────────────────
 function mark(t) {
   if (ingenMed(t.aktivitet_id)) return `<span class="mark" data-k="anden">Ingen kørsel</span>`;
+  if (ledig(t) && minFrameldt(t.aktivitet_id)) return `<span class="mark" data-k="frameldt">${t.retning === "begge" ? "" : `<small>${t.retning}</small>`}${esc(famNavn(S.mig.familie_id))} meldt fra</span>`;
   if (ledig(t)) return `<span class="mark" data-k="ledig">${t.retning === "begge" ? "" : `<small>${t.retning}</small>`}Ledig</span>`;
   const k = erMin(t) ? "min" : "anden";
   return `<span class="mark" data-k="${k}">${t.retning === "begge" ? "" : `<small>${t.retning}</small>`}${esc(famNavn(t.familie_id))}</span>`;
@@ -266,8 +267,8 @@ function tegn() {
   const v = (location.hash.slice(1) || "plan");
   document.querySelectorAll("#views a").forEach(a => a.setAttribute("aria-current", a.dataset.v === v ? "page" : "false"));
   const nu = Date.now(), kommende = S.akt.filter(a => a.e.getTime() >= nu);
-  const ledige = kommende.filter(a => !a.aflyst && !ingenMed(a.id) && (S.ture[a.id] || []).some(ledig));
-  const ledigeVis = kommende.filter(a => S.aaben.has(a.id) || (!a.aflyst && !ingenMed(a.id) && (S.ture[a.id] || []).some(ledig)));
+  const ledige = kommende.filter(a => !a.aflyst && !ingenMed(a.id) && !minFrameldt(a.id) && (S.ture[a.id] || []).some(ledig));
+  const ledigeVis = kommende.filter(a => S.aaben.has(a.id) || (!a.aflyst && !ingenMed(a.id) && !minFrameldt(a.id) && (S.ture[a.id] || []).some(ledig)));
   $("#ledige-antal").textContent = ledige.length ? `(${ledige.length})` : "";
   $("#admin-link").hidden = !S.mig?.admin;
   let html = S.fejl ? `<div class="state error" role="alert"><p>${esc(S.fejl)}</p></div>` : "";
