@@ -8,9 +8,9 @@ window.SVK_DEMO_API = () => {
   const fejl = m => { throw new Error(m); };
   const nul = t => Object.assign(t, { hentes_kl: null, klar_kl: null, note: "" });
   const rpc = {
-    tag_tur({ p_tur }) { const t = ture().find(x => x.id === p_tur); if (!t || t.status === "tildelt") fejl("Turen er allerede taget"); nul(Object.assign(t, { familie_id: min().familie_id, status: "tildelt", udbudt_af: null })); },
+    tag_tur({ p_tur }) { const t = ture().find(x => x.id === p_tur); if (t && skal(t.aktivitet_id, min().familie_id) === "ikke_med") fejl("Jeres barn er meldt fra den dag, så I kan ikke tage turen"); if (!t || t.status === "tildelt") fejl("Turen er allerede taget"); nul(Object.assign(t, { familie_id: min().familie_id, status: "tildelt", udbudt_af: null })); },
     udbyd_tur({ p_tur }) { const t = ture().find(x => x.id === p_tur); if (!t || t.status !== "tildelt" || (t.familie_id !== min().familie_id && !min().admin)) fejl("Du kan kun udbyde din egen tur"); nul(Object.assign(t, { udbudt_af: t.familie_id, familie_id: null, status: "udbudt" })); },
-    tildel_tur({ p_tur, p_familie }) { const t = ture().find(x => x.id === p_tur); if (!t || !(min().admin || t.status !== "tildelt" || t.familie_id === min().familie_id)) fejl("Du kan ikke ændre den tur"); nul(Object.assign(t, { familie_id: p_familie, status: "tildelt", udbudt_af: null })); },
+    tildel_tur({ p_tur, p_familie }) { const t = ture().find(x => x.id === p_tur); if (t && skal(t.aktivitet_id, p_familie) === "ikke_med") fejl("Barnet er meldt fra den dag, så familien kan ikke få turen"); if (!t || !(min().admin || t.status !== "tildelt" || t.familie_id === min().familie_id)) fejl("Du kan ikke ændre den tur"); nul(Object.assign(t, { familie_id: p_familie, status: "tildelt", udbudt_af: null })); },
     del_tur({ p_aktivitet, p_udbyd }) {
       const b = ture().find(x => x.aktivitet_id === p_aktivitet && x.retning === "begge"); if (!b) fejl("Turen er allerede delt");
       if (!(min().admin || b.familie_id === min().familie_id || b.status !== "tildelt")) fejl("Du kan ikke dele den tur");
@@ -26,11 +26,21 @@ window.SVK_DEMO_API = () => {
       D.ture = ture().filter(x => x !== u && x !== h); D.ture.push({ ...u, id: næste++, retning: "begge" });
     },
     saet_note({ p_tur, p_hentes, p_klar, p_note }) { const t = ture().find(x => x.id === p_tur); if (!t || t.status !== "tildelt" || (t.familie_id !== min().familie_id && !min().admin)) fejl("Kun den der kører, kan skrive noten"); Object.assign(t, { hentes_kl: p_hentes, klar_kl: p_klar, note: (p_note || "").slice(0, 500) }); },
-    saet_koersel({ p_aktivitet, p_valg }) { let d = D.deltagelse.find(x => x.aktivitet_id === p_aktivitet && x.familie_id === min().familie_id); if (!d) D.deltagelse.push(d = { aktivitet_id: p_aktivitet, familie_id: min().familie_id, holdsport_status: null }); d.koersel = p_valg; },
+    saet_koersel({ p_aktivitet, p_valg }) {
+      const f = min().familie_id;
+      let d = D.deltagelse.find(x => x.aktivitet_id === p_aktivitet && x.familie_id === f); if (!d) D.deltagelse.push(d = { aktivitet_id: p_aktivitet, familie_id: f, holdsport_status: null }); d.koersel = p_valg;
+      const st = skal(p_aktivitet, f), barn = D.familier.find(x => x.id === f).barn;
+      for (const t of ture().filter(x => x.aktivitet_id === p_aktivitet)) {
+        if (st === "ikke_med" && t.familie_id === f && t.status === "tildelt") { nul(Object.assign(t, { status: "udbudt", udbudt_af: f, familie_id: null, auto_udbudt: true })); system(p_aktivitet, `${barn} er meldt fra, så turen er udbudt. Den første der trykker Tag turen, får den.`); }
+        if (st === "med" && t.udbudt_af === f && t.status === "udbudt" && t.auto_udbudt) { Object.assign(t, { status: "tildelt", familie_id: f, udbudt_af: null, auto_udbudt: false }); system(p_aktivitet, `${barn} er meldt til igen, så turen går tilbage til ${barn}s familie.`); }
+      }
+    },
     gem_medlem({ p_email, p_familie, p_navn, p_admin }) { if (!min().admin) fejl("Kun admin"); const e = p_email.trim().toLowerCase(); D.medlemmer = D.medlemmer.filter(m => m.email !== e); D.medlemmer.push({ email: e, familie_id: p_familie, navn: p_navn.trim(), admin: !!p_admin }); },
     fjern_medlem({ p_email }) { if (!min().admin) fejl("Kun admin"); D.medlemmer = D.medlemmer.filter(m => m.email !== p_email); },
   };
   const kopi = x => JSON.parse(JSON.stringify(x));
+  function skal(a, f) { const d = D.deltagelse.find(x => x.aktivitet_id === a && x.familie_id === f); return d?.koersel || (d?.holdsport_status === 1 ? "med" : d?.holdsport_status === 2 ? "ikke_med" : null); }
+  function system(a, tekst) { D.beskeder.push({ id: næste++, aktivitet_id: a, email: "system", navn: "Svømmekørsel", tekst, oprettet: new Date().toISOString() }); }
   return {
     demo: true,
     async email() { return mig; },

@@ -197,3 +197,5 @@ select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .grantform { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs); }
 .grantform label { display: grid; gap: var(--space-3xs); font: 600 var(--text-sm) var(--font-outlier); }
 @media (max-width: 40rem) { .grantform { grid-column: 1; } }
+.msgs li.system { box-shadow: inset 4px 0 0 var(--color-accent-2); padding-left: var(--space-sm); background: var(--color-paper-2); }
+.msgs li.system .msg-meta b { color: var(--color-muted); }

@@ -98,9 +98,12 @@ function hvemMed(aid) {
   return g;
 }
 const ledig = t => t.status !== "tildelt";
+const ingenMed = aid => { const g = hvemMed(aid); return g.med.length === 0 && g.ukendt.length === 0; };
+const minFrameldt = aid => S.mig && barnStatus(aid, S.mig.familie_id).v === "ikke_med";
 
 // ── Visning ───────────────────────────────────────────────────────────
 function mark(t) {
+  if (ingenMed(t.aktivitet_id)) return `<span class="mark" data-k="anden">Ingen kørsel</span>`;
   if (ledig(t)) return `<span class="mark" data-k="ledig">${t.retning === "begge" ? "" : `<small>${t.retning}</small>`}Ledig</span>`;
   const k = erMin(t) ? "min" : "anden";
   return `<span class="mark" data-k="${k}">${t.retning === "begge" ? "" : `<small>${t.retning}</small>`}${esc(famNavn(t.familie_id))}</span>`;
@@ -109,13 +112,15 @@ function mark(t) {
 function turHtml(a, t) {
   const min = erMin(t), adm = S.mig?.admin;
   const hvem = ledig(t)
-    ? (t.status === "udbudt" ? `Udbudt af ${esc(famNavn(t.udbudt_af))}` : "Ingen kører endnu")
+    ? (t.status === "udbudt" ? (t.auto_udbudt ? `Udbudt, fordi ${esc(famNavn(t.udbudt_af))} er meldt fra` : `Udbudt af ${esc(famNavn(t.udbudt_af))}`) : "Ingen kører endnu")
     : `${esc(famNavn(t.familie_id))}s familie kører${S.fam[t.familie_id]?.foraeldre ? ` (${esc(S.fam[t.familie_id].foraeldre)})` : ""}`;
   const note = (t.hentes_kl || t.klar_kl || t.note) ? `<p class="pickup">${
       t.hentes_kl ? `Henter i området ca. <b>${hhmm(t.hentes_kl)}</b>. ` : ""}${
       t.klar_kl ? `Stå klar <b>${hhmm(t.klar_kl)}</b>. ` : ""}${esc(t.note)}</p>` : "";
   const knap = [];
-  if (ledig(t)) knap.push(`<button type="button" class="btn btn--primary" data-a="tag" data-t="${t.id}">Tag turen</button>`);
+  if (ledig(t) && !ingenMed(a.id)) knap.push(minFrameldt(a.id)
+    ? `<span class="muted">${esc(famNavn(S.mig.familie_id))} er meldt fra, så I kan ikke tage turen.</span>`
+    : `<button type="button" class="btn btn--primary" data-a="tag" data-t="${t.id}">Tag turen</button>`);
   if (min) {
     knap.push(`<button type="button" class="btn btn--secondary" data-a="note" data-t="${t.id}">Skriv afhentning</button>`);
     knap.push(`<button type="button" class="btn btn--secondary" data-a="udbyd" data-t="${t.id}">Meld fra og udbyd</button>`);
@@ -127,7 +132,7 @@ function turHtml(a, t) {
   const kanTildele = adm || ledig(t) || min;
   const tildel = kanTildele ? `<label class="assign">Giv turen til
       <select data-a="tildel" data-t="${t.id}"><option value="">Vælg familie</option>${
-      S.familier.filter(f => f.id !== t.familie_id).map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}</select></label>` : "";
+      S.familier.filter(f => f.id !== t.familie_id && barnStatus(a.id, f.id).v !== "ikke_med").map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}</select></label>` : "";
   const form = S.noteForm.has(t.id) ? `<form class="noteform" data-t="${t.id}">
       <label>Henter i området ca.<input type="time" name="hentes" id="h-${t.id}" value="${hhmm(t.hentes_kl).replace(".", ":")}"></label>
       <label>Børnene står klar<input type="time" name="klar" id="k-${t.id}" value="${hhmm(t.klar_kl).replace(".", ":")}"></label>
@@ -155,11 +160,11 @@ function detaljer(a) {
   }).join("");
   const tr = S.traad[a.id];
   const besk = tr === undefined ? `<p class="muted">Henter beskeder</p>` : tr.length ? `<ol class="msgs">${tr.map(b =>
-    `<li${b.email === S.email ? ' class="own"' : ""}><p class="msg-meta"><b>${esc(b.navn)}</b> ${tidSiden(new Date(b.oprettet))}</p><p>${esc(b.tekst)}</p></li>`).join("")}</ol>`
+    `<li${b.email === S.email ? ' class="own"' : b.email === "system" ? ' class="system"' : ""}><p class="msg-meta"><b>${esc(b.navn)}</b> ${tidSiden(new Date(b.oprettet))}</p><p>${esc(b.tekst)}</p></li>`).join("")}</ol>`
     : `<p class="muted">Ingen beskeder endnu. Skriv her, hvis I skal aftale noget om kørslen.</p>`;
   return `<div class="detail" id="d-${a.id}">
     ${a.kommentar ? `<p class="note">${esc(a.kommentar)}</p>` : ""}
-    <section><h3>Kørsel</h3>${ture.map(t => turHtml(a, t)).join("")}
+    <section><h3>Kørsel</h3>${ingenMed(a.id) ? `<p class="pickup">Ingen børn skal med, så der er ingen kørsel. Meldes et barn til, kommer turen tilbage.</p>` : ture.map(t => turHtml(a, t)).join("")}
       ${delt ? `<button type="button" class="btn btn--secondary" data-a="saml" data-aid="${a.id}">Saml ud og hjem igen</button>` : ""}</section>
     <section><h3>Børn</h3><p class="summary">${g.med.length} med${g.ikke_med.length ? `, ${g.ikke_med.length} ikke med` : ""}${g.ukendt.length ? `, ${g.ukendt.length} mangler svar` : ""}</p>
       <ul class="kids">${born}</ul></section>
@@ -261,15 +266,15 @@ function tegn() {
   const v = (location.hash.slice(1) || "plan");
   document.querySelectorAll("#views a").forEach(a => a.setAttribute("aria-current", a.dataset.v === v ? "page" : "false"));
   const nu = Date.now(), kommende = S.akt.filter(a => a.e.getTime() >= nu);
-  const ledige = kommende.filter(a => !a.aflyst && (S.ture[a.id] || []).some(ledig));
-  const ledigeVis = kommende.filter(a => S.aaben.has(a.id) || (!a.aflyst && (S.ture[a.id] || []).some(ledig)));
+  const ledige = kommende.filter(a => !a.aflyst && !ingenMed(a.id) && (S.ture[a.id] || []).some(ledig));
+  const ledigeVis = kommende.filter(a => S.aaben.has(a.id) || (!a.aflyst && !ingenMed(a.id) && (S.ture[a.id] || []).some(ledig)));
   $("#ledige-antal").textContent = ledige.length ? `(${ledige.length})` : "";
   $("#admin-link").hidden = !S.mig?.admin;
   let html = S.fejl ? `<div class="state error" role="alert"><p>${esc(S.fejl)}</p></div>` : "";
   if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
     liste(ledigeVis, ["Ingen ledige ture", "Alle ture har en chauffør lige nu."]);
-  else if (v === "mine") html += liste(kommende.filter(a => (S.ture[a.id] || []).some(erMin)), ["Ingen ture", "Din familie har ingen ture i den kommende periode."]);
+  else if (v === "mine") html += liste(kommende.filter(a => S.aaben.has(a.id) || (S.ture[a.id] || []).some(erMin)), ["Ingen ture", "Din familie har ingen ture i den kommende periode."]);
   else {
     const n = kommende.find(a => !a.aflyst && (S.ture[a.id] || []).some(erMin)) || kommende.find(a => !a.aflyst);
     html += (n ? plakat(n) : "") + liste(kommende, ["Ingen aktiviteter", "Der er ingen aktiviteter fra Holdsport i den kommende periode. Listen opdateres hvert kvarter."]);
