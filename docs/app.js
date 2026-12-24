@@ -126,11 +126,12 @@ function turHtml(a, t) {
     knap.push(`<button type="button" class="btn btn--secondary" data-a="note" data-t="${t.id}">Skriv afhentning</button>`);
     knap.push(`<button type="button" class="btn btn--secondary" data-a="udbyd" data-t="${t.id}">Meld fra og udbyd</button>`);
   }
-  if (t.retning === "begge" && (min || ledig(t) || adm)) {
+  const fra = minFrameldt(a.id) && !min;   // vores barn er meldt fra: ingen valg på turen
+  if (t.retning === "begge" && !fra && (min || ledig(t) || adm)) {
     knap.push(`<button type="button" class="btn btn--secondary" data-a="del" data-aid="${a.id}" data-u="hjem">Del op${min ? ", udbyd hjemturen" : " i ud og hjem"}</button>`);
     if (min) knap.push(`<button type="button" class="btn btn--secondary" data-a="del" data-aid="${a.id}" data-u="ud">Del op, udbyd udturen</button>`);
   }
-  const kanTildele = adm || ledig(t) || min;
+  const kanTildele = !fra && (adm || ledig(t) || min);
   const tildel = kanTildele ? `<label class="assign">Giv turen til
       <select data-a="tildel" data-t="${t.id}"><option value="">Vælg familie</option>${
       S.familier.filter(f => f.id !== t.familie_id && barnStatus(a.id, f.id).v !== "ikke_med").map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}</select></label>` : "";
