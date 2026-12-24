@@ -180,12 +180,13 @@ function detaljer(a) {
 function raekke(a) {
   const ture = S.ture[a.id] || [], aaben = S.aaben.has(a.id), g = hvemMed(a.id);
   const idag = a.s.toDateString() === new Date().toDateString();
-  return `<li class="lane-wrap${aaben ? " open" : ""}${a.aflyst ? " cancelled" : ""}">
+  const fra = minFrameldt(a.id) && !(S.ture[a.id] || []).some(erMin);
+  return `<li class="lane-wrap${aaben ? " open" : ""}${a.aflyst ? " cancelled" : ""}${fra ? " not-ours" : ""}">
     <button type="button" class="lane${idag ? " today" : ""}" data-a="vis" data-aid="${a.id}" aria-expanded="${aaben}" aria-controls="d-${a.id}">
       <span class="d"><b>${a.s.getDate()}</b>${DAG[a.s.getDay()].slice(0, 3).toLowerCase()} ${MDR[a.s.getMonth()]}</span>
       <span class="mid"><span class="t">${kl(a.s)}–${kl(a.e)}</span>
         <span class="p">${a.fast ? "" : `<b>${esc(a.navn)}</b> `}${a.aflyst ? "<b>Aflyst</b> " : ""}${esc(a.sted)}</span>
-        <span class="p">${g.med.length} med${g.ukendt.length ? `, ${g.ukendt.length} mangler svar` : ""}${S.nBesk[a.id] ? `, ${S.nBesk[a.id]} ${S.nBesk[a.id] === 1 ? "besked" : "beskeder"}` : ""}</span></span>
+        <span class="p">${fra ? `<b>${esc(famNavn(S.mig.familie_id))} er meldt fra, turen er ikke relevant for jer.</b> ` : ""}${g.med.length} med${g.ukendt.length ? `, ${g.ukendt.length} mangler svar` : ""}${S.nBesk[a.id] ? `, ${S.nBesk[a.id]} ${S.nBesk[a.id] === 1 ? "besked" : "beskeder"}` : ""}</span></span>
       <span class="who-col">${ture.map(mark).join("")}</span>
     </button>${aaben ? detaljer(a) : ""}</li>`;
 }
