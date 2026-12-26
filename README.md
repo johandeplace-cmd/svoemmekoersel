@@ -11,6 +11,8 @@ link på mail og kan:
 - tilmelde eller framelde deres barn kørslen, hvis Holdsport ikke siger det
 - skrive i en tråd ved hver aktivitet
 
+**Stævne-fanen** (holdledere): holdets tilmeldte svømmere hentes fra Holdsport. Heatlisten indlæses som PDF, og appen viser hvem der skal i vandet næst, med en fælles tjekliste pr. løb (spist, varmet op, tisset af, hætte og briller, ved skamlen) og mulighed for at rette tiderne, hvis stævnet er forsinket.
+
 Træninger på en familie med fast dag tildeles den familie. Alt andet står som
 ledigt, til nogen tager det.
 

@@ -16,3 +16,7 @@ fast_ord: ["træning"]
 
 # Aktiviteter hvis navn indeholder et af disse ord, springes helt over.
 spring_over: ["aflyst"]
+
+# Aktiviteter hvis navn indeholder et af disse ord, bliver også oprettet som stævner
+# i appens Stævne-fane, med holdets tilmeldte svømmere.
+staevne_ord: ["stævne"]

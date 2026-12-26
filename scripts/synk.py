@@ -135,6 +135,8 @@ def synk(akt: list[dict], cfg: dict, idag: date):
     fast_ord = [o.lower() for o in cfg.get("fast_ord", ["træning"])]
     spring = [o.lower() for o in cfg.get("spring_over", [])]
 
+    staevne_ord = [o.lower() for o in cfg.get("staevne_ord", ["stævne"])]
+    staevner = []                                       # (aktivitet, deltagerliste)
     rækker, deltagelse, ids = [], [], set()
     fundet = {f["id"]: [0, 0, 0] for f in familier}   # fundet, ikke fundet, flere med samme navn
     for a in akt:
@@ -152,6 +154,8 @@ def synk(akt: list[dict], cfg: dict, idag: date):
                        "sted": a.get("place") or "", "kommentar": (a.get("comment") or "").strip(),
                        "fast": fast, "aflyst": False, "opdateret": datetime.now(TZ).isoformat()})
         brugere = a.get("activities_users") or []
+        if any(o in navn.lower() for o in staevne_ord):
+            staevner.append((rækker[-1], brugere))
         for f in familier:
             u = match_barn(f, brugere)
             if u and not f.get("holdsport_id") and u.get("user_id"):
@@ -168,6 +172,24 @@ def synk(akt: list[dict], cfg: dict, idag: date):
         db("POST", "aktiviteter?on_conflict=id", rækker, "resolution=merge-duplicates,return=minimal")
         db("POST", "deltagelse?on_conflict=aktivitet_id,familie_id", deltagelse,
            "resolution=merge-duplicates,return=minimal")
+
+    # Stævner og deres svømmere (forsinkelse og løb, som holdlederne har sat, røres ikke).
+    for r, brugere in staevner:
+        st = db("POST", "staevner?on_conflict=aktivitet_id",
+                [{"aktivitet_id": r["id"], "navn": r["navn"], "start": r["start"], "slut": r["slut"],
+                  "sted": r["sted"], "info": r["kommentar"], "opdateret": r["opdateret"]}],
+                "resolution=merge-duplicates,return=representation")[0]
+        svømmere = {}
+        for u in brugere:
+            n = str(u.get("name") or "").strip()
+            if n:
+                svømmere[n] = {"staevne_id": st["id"], "navn": n, "holdsport_id": u.get("user_id"),
+                               "status": u.get("status_code") if u.get("status_code") in (1, 2) else None}
+        if svømmere:
+            db("POST", "staevne_svoemmere?on_conflict=staevne_id,navn", list(svømmere.values()),
+               "resolution=merge-duplicates,return=minimal")
+        tilm = sum(1 for x in svømmere.values() if x["status"] == 1)
+        print(f"Stævne {r['start'][:10]}: {tilm} tilmeldte af {len(svømmere)} på listen")
 
     # Nye ture: kun for aktiviteter der ikke har nogen endnu.
     har = {t["aktivitet_id"] for t in db("GET", "ture?select=aktivitet_id&aktivitet_id=in.(" +
