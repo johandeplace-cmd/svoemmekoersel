@@ -56,9 +56,28 @@ function supabaseApi(c) {
         sb.from("beskeder").select("aktivitet_id").in("aktivitet_id", ids),
       ]).then(r => r.map(ok)) : [[], [], []];
       const st = await this.hentStaevner();
-      return { familier: f, medlemmer: m, aktiviteter: a, ture: t, deltagelse: d, beskeder: b, st };
+      const camp = await this.hentCamp();
+      return { familier: f, medlemmer: m, aktiviteter: a, ture: t, deltagelse: d, beskeder: b, st, camp };
     },
     async beskeder(aid) { return ok(await sb.from("beskeder").select("*").eq("aktivitet_id", aid).order("oprettet")); },
+    async hentCamp() {
+      const tom = { camp: null, boern: [], program: [], taelling: [], tjek: [], pakke: [], pakket: [] };
+      const r = await sb.from("camps").select("*").order("start", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).limit(1);
+      if (r.error || !r.data.length) return tom;             // ikke holdleder, eller opdatering 4 ikke kørt
+      const c = r.data[0], q = t => sb.from(t).select("*").eq("camp_id", c.id);
+      const [boern, program, taelling, pakke] = await Promise.all([q("camp_boern").order("navn"), q("camp_program").order("start"),
+        q("camp_taelling").order("oprettet", { ascending: false }), q("camp_pakkeliste").order("sortering").order("id")]).then(x => x.map(ok));
+      const [tjek, pakket] = await Promise.all([
+        taelling.length ? sb.from("camp_tjek").select("*").in("taelling_id", taelling.map(x => x.id)).then(ok) : [],
+        pakke.length ? sb.from("camp_pakket").select("*").in("punkt_id", pakke.map(x => x.id)).then(ok) : []]);
+      return { camp: c, boern, program, taelling, tjek, pakke, pakket };
+    },
+    // Ændringer i Camp-tabellerne. Databasen tillader det kun for holdledere.
+    async tabel(op, t, data, match) {
+      let q = sb.from(t);
+      q = op === "insert" ? q.insert(data) : op === "update" ? q.update(data).match(match) : q.delete().match(match);
+      return ok(await q.select());
+    },
     async hentStaevner() {
       const fra = new Date(Date.now() - 2 * 864e5).toISOString();
       const r = await sb.from("staevner").select("*").or(`start.gte.${fra},start.is.null`).order("start");
@@ -95,6 +114,7 @@ async function hent() {
   S.nBesk = {}; for (const b of d.beskeder) S.nBesk[b.aktivitet_id] = (S.nBesk[b.aktivitet_id] || 0) + 1;
   S.mig = S.medlemmer.find(m => m.email === S.email) || null;
   S.st = d.st || { staevner: [], sv: [], loeb: [], tjek: [] };
+  S.camp = d.camp || { camp: null, boern: [], program: [], taelling: [], tjek: [], pakke: [], pakket: [] };
   S.hl = !!(S.mig && (S.mig.admin || S.mig.holdleder));
   S.synk = d.aktiviteter.reduce((m, x) => x.opdateret > m ? x.opdateret : m, "");
 }
@@ -292,7 +312,9 @@ function tegn() {
   $("#admin-link").hidden = !S.mig?.admin;
   let html = S.fejl ? `<div class="state error" role="alert"><p>${esc(S.fejl)}</p></div>` : "";
   $("#staevne-link").hidden = !(S.st.staevner.length || S.hl);
-  if (v === "staevne") html += staevneSide();
+  $("#camp-link").hidden = !S.hl;
+  if (v === "camp") html += S.hl ? campSide() : `<div class="state"><h2>Kun for holdledere</h2></div>`;
+  else if (v === "staevne") html += staevneSide();
   else if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
     liste(ledigeVis, ["Ingen ledige ture", "Alle ture har en chauffør lige nu."]);
@@ -488,7 +510,9 @@ function staevneVaerktoej(s, sv) {
   const hhmmV = d => d ? `${String(new Date(d).getHours()).padStart(2, "0")}:${String(new Date(d).getMinutes()).padStart(2, "0")}` : "";
   return `<h3 class="sec">Holdleder</h3>
     <div class="tool"><label class="btn btn--primary filebtn">Indlæs heatliste (PDF)<input type="file" id="pdf-fil" accept="application/pdf,.pdf" hidden></label>
-      <p class="muted">Gem heatlisten fra Swimify eller stævnet som PDF. Appen finder holdets svømmere og deres løb, heat, bane og tid.</p></div>
+      <p class="muted">Heatlisten fra Swimify eller svømmetider.dk. Appen finder holdets svømmere og deres løb, heat, bane og tid.</p></div>
+    <div class="tool"><label class="btn btn--secondary filebtn">Indlæs invitation (PDF)<input type="file" id="inv-fil" accept="application/pdf,.pdf" hidden></label>
+      <p class="muted">${(s.program || []).length ? `Løbsprogrammet er indlæst med ${s.program.length} løb. Disciplinen udfyldes selv, når du skriver et løbsnummer.` : "Stævnets invitation med løbsprogrammet. Så udfyldes disciplinen selv ud fra løbsnummeret."}</p></div>
     ${imp}
     <form class="memberform" id="loeb-form"><h4>${r ? "Ret løb" : "Tilføj løb"}</h4>
       <label>Svømmer<select name="sv" id="lf-sv">${sv.filter(x => x.status !== 2).map(x => `<option value="${x.id}"${r && r.svoemmer_id === x.id ? " selected" : ""}>${esc(x.navn)}</option>`).join("")}</select></label>
@@ -550,6 +574,25 @@ function tolkHeatliste(linjer, svoemmere, dag) {
   const set = new Set(); return ud.filter(r => { const k = r.svoemmer_id + "|" + r.loeb_nr; if (set.has(k)) return false; set.add(k); return true; });
 }
 
+// Løbsprogram fra en invitation: "1 25 m ryg Piger C + D" eller "Løb 1 + 2 100 ryg Alle grupper".
+function tolkProgram(linjer) {
+  const ud = new Map();
+  let forrige = "";
+  for (const raa of linjer) {
+    let l = raa.replace(/\s+/g, " ").trim();
+    // Celler over to linjer: "50 m hanger/drivanker (D kan" + "17 Piger Alle" + "anvende finner)"
+    if (/^(?:\d\s*x\s*)?\d{2,4}\s*m\b/i.test(l)) { forrige = l; continue; }
+    const kort = l.match(/^(\d{1,3})\s+(?!(?:\d\s*x\s*)?\d{2,4}\s*m?\b)(.+)$/i);
+    if (kort && forrige) l = `${kort[1]} ${forrige} ${kort[2]}`;
+    forrige = "";
+    const m = l.match(/^(?:løb\s*)?(\d{1,3})(?:\s*\+\s*(\d{1,3}))?\s+((?:\d\s*x\s*)?\d{2,4}\s*m?\b.*)$/i);
+    if (!m || +m[1] > 99) continue;
+    const disc = m[3].replace(/\s*\+\s*/g, " + ").trim().slice(0, 80);
+    for (const n of [m[1], m[2]].filter(Boolean)) if (!ud.has(+n)) ud.set(+n, { nr: +n, disciplin: disc });
+  }
+  return [...ud.values()].sort((a, b) => a.nr - b.nr);
+}
+
 async function stHandling(fn, args, ok) {
   try { ST.besked = ""; await api.rpc(fn, args); if (ok) ok(); await hent(); }
   catch (e) { ST.besked = e.message || "Noget gik galt"; }
@@ -578,12 +621,27 @@ document.addEventListener("change", async e => {
     try {
       const linjer = await pdfLinjer(t.files[0]);
       const sv = S.st.sv.filter(x => x.staevne_id === s.id && x.status !== 2);
-      ST.imp = { staevne: s.id, rk: tolkHeatliste(linjer, sv, s.start) }; ST.besked = "";
+      const prog = s.program || [];
+      ST.imp = { staevne: s.id, rk: tolkHeatliste(linjer, sv, s.start).map(r => ({ ...r, disciplin: r.disciplin || prog.find(p => p.nr === r.loeb_nr)?.disciplin || "" })) }; ST.besked = "";
     } catch (err) { ST.besked = `Filen kunne ikke læses: ${err.message}`; }
     tegn();
   }
   if (t.closest(".imp-list") && t.dataset.i) ST.imp.rk[+t.dataset.i].valgt = t.checked;
+  if (t.id === "inv-fil" && t.files[0]) {
+    const s = aktuelStaevne(); ST.besked = "Læser invitationen"; tegn();
+    try {
+      const prog = tolkProgram(await pdfLinjer(t.files[0]));
+      if (!prog.length) { ST.besked = "Fandt ikke noget løbsprogram i filen."; tegn(); return; }
+      await stHandling("gem_program", { p_staevne: s.id, p_program: prog }, () => { ST.besked = `Løbsprogrammet er indlæst: ${prog.length} løb.`; });
+    } catch (err) { ST.besked = `Filen kunne ikke læses: ${err.message}`; tegn(); }
+  }
 });
+document.addEventListener("input", e => {
+  if (e.target.id !== "lf-nr") return;
+  const s = aktuelStaevne(), p = (s?.program || []).find(x => x.nr === +e.target.value), disc = document.getElementById("lf-disc");
+  if (p && disc && !disc.dataset.rørt) disc.value = p.disciplin;
+});
+document.addEventListener("input", e => { if (e.target.id === "lf-disc") e.target.dataset.rørt = "1"; });
 document.addEventListener("submit", e => {
   const f = e.target, s = aktuelStaevne();
   if (f.id === "loeb-form") {
@@ -603,6 +661,184 @@ document.addEventListener("submit", e => {
 setInterval(() => {
   if (location.hash === "#staevne" && S.mig && !document.activeElement?.matches("input, textarea, select")) tegn();
 }, 30000);
+
+// ── Camp (kun holdledere) ────────────────────────────────────────────
+const CP = { del: "taelling", taelling: null, barn: null, ret: null, pakBarn: null, besked: "", retCamp: false };
+try { CP.del = localStorage.getItem("campdel") || "taelling"; } catch (e) {}
+const STANDARD_PAKKE = ["Badetøj", "Håndklæde", "Badehætte", "Svømmebriller", "Badetøfler", "Drikkedunk", "Sovepose eller dyne", "Hovedpude", "Toilettaske", "Tøj til alle dage", "Indendørssko", "Udendørstøj", "Medicin (hvis relevant)"];
+const dagNavn = d => `${DAG[d.getDay()]} ${dato(d)}`;
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const hm = d => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const telLink = t => { const n = String(t).replace(/[^\d+]/g, ""); return n ? `<a href="tel:${esc(n)}">${esc(t)}</a>` : esc(t); };
+
+function campSide() {
+  const C = S.camp, c = C.camp;
+  if (!c) return `<section class="meet"><h2>Camp</h2><p class="meet-meta">Der er ingen camp endnu. Den kommer fra Holdsport, når en aktivitet har "camp" i navnet, eller du opretter den her.</p>
+    ${CP.besked ? `<p class="state" role="status">${esc(CP.besked)}</p>` : ""}${campForm(null)}</section>`;
+  const dele = [["taelling", "Tælling"], ["program", "Program"], ["boern", "Børn"], ["vaerelser", "Værelser"], ["pakke", "Pakkeliste"]];
+  const aktive = C.boern.filter(b => b.status !== 2);
+  return `<section class="meet">
+    <h2>${esc(c.navn)}</h2>
+    <p class="meet-meta">${c.start ? dagNavn(new Date(c.start)) : ""}${c.slut ? ` til ${dagNavn(new Date(c.slut)).toLowerCase()}` : ""}${c.sted ? `. ${esc(c.sted)}` : ""}. ${aktive.length} børn.</p>
+    ${c.info ? `<p class="note">${esc(c.info)}</p>` : ""}
+    <button type="button" class="linkbtn dark" data-a="c-retcamp">${CP.retCamp ? "Luk" : "Ret camp"}</button>
+    ${CP.retCamp ? campForm(c) : ""}
+    <div class="tabs-row" role="group" aria-label="Camp">${dele.map(([k, t]) => `<button type="button" class="tab" data-a="c-del" data-k="${k}" aria-pressed="${CP.del === k}">${t}</button>`).join("")}</div>
+    ${CP.besked ? `<p class="state" role="status">${esc(CP.besked)}</p>` : ""}
+    ${({ taelling: cTaelling, program: cProgram, boern: cBoern, vaerelser: cVaerelser, pakke: cPakke })[CP.del]()}
+  </section>`;
+}
+
+function campForm(c) {
+  const d = x => x ? ymd(new Date(x)) : "";
+  return `<form class="memberform" id="c-campform"><h4>${c ? "Ret camp" : "Opret camp"}</h4>
+    <label class="wide">Navn<input type="text" name="navn" id="cc-navn" value="${esc(c?.navn ?? "")}" required></label>
+    <label>Fra<input type="date" name="fra" id="cc-fra" value="${d(c?.start)}"></label>
+    <label>Til<input type="date" name="til" id="cc-til" value="${d(c?.slut)}"></label>
+    <label class="wide">Sted<input type="text" name="sted" id="cc-sted" value="${esc(c?.sted ?? "")}"></label>
+    <label class="wide">Info<input type="text" name="info" id="cc-info" value="${esc(c?.info ?? "")}"></label>
+    <button type="submit" class="btn btn--primary">${c ? "Gem" : "Opret camp"}</button></form>`;
+}
+
+function cTaelling() {
+  const C = S.camp, aktive = C.boern.filter(b => b.status !== 2);
+  const t = C.taelling.find(x => x.id === CP.taelling) || C.taelling[0];
+  const ny = `<form class="countform" id="c-taelform"><label for="ct-navn">Ny tælling</label>
+    <input type="text" id="ct-navn" name="navn" list="ct-forslag" placeholder="Fx Afgang, Bussen, Sengetid" required>
+    <datalist id="ct-forslag">${["Afgang", "I bussen", "Ankomst", "Før træning", "Efter træning", "Spisning", "Sengetid", "Hjemrejse"].map(x => `<option value="${x}">`).join("")}</datalist>
+    <button type="submit" class="btn btn--primary">Start tælling</button></form>`;
+  if (!t) return ny + `<p class="muted">Start en tælling, og tryk på hvert barn, efterhånden som du ser dem.</p>`;
+  const her = new Set(C.tjek.filter(x => x.taelling_id === t.id).map(x => x.barn_id));
+  const mangler = aktive.filter(b => !her.has(b.id)), til = aktive.filter(b => her.has(b.id));
+  return `${ny}
+    ${C.taelling.length > 1 ? `<label class="assign">Tælling<select data-a="c-valgtael">${C.taelling.map(x => `<option value="${x.id}"${x.id === t.id ? " selected" : ""}>${esc(x.navn)} ${dato(new Date(x.oprettet))} kl. ${kl(new Date(x.oprettet))}</option>`).join("")}</select></label>` : ""}
+    <div class="count ${mangler.length ? "" : "all"}"><b>${til.length} af ${aktive.length}</b><span>${mangler.length ? `Mangler: ${mangler.map(b => esc(fornavn(b.navn))).join(", ")}` : "Alle er her"}</span></div>
+    <p class="muted">${esc(t.navn)}, startet kl. ${kl(new Date(t.oprettet))}${t.af ? ` af ${esc(t.af)}` : ""}. Tryk på et barn for at krydse af.</p>
+    <ul class="kidgrid">${[...mangler, ...til].map(b => `<li><button type="button" class="kidbtn" data-a="c-tael" data-b="${b.id}" data-t="${t.id}" aria-pressed="${her.has(b.id)}">
+      <span>${esc(b.navn)}</span><small>${her.has(b.id) ? "Her" : "Mangler"}${b.vaerelse ? `, værelse ${esc(b.vaerelse)}` : ""}</small></button></li>`).join("")}</ul>
+    <button type="button" class="linkbtn dark" data-a="c-slettael" data-t="${t.id}">Slet denne tælling</button>`;
+}
+
+function cProgram() {
+  const C = S.camp, nu = Date.now(), dage = new Map();
+  for (const p of C.program) { const k = ymd(new Date(p.start)); (dage.get(k) || dage.set(k, []).get(k)).push(p); }
+  const naeste = C.program.find(p => new Date(p.slut || p.start).getTime() >= nu);
+  const dflt = C.camp.start ? ymd(new Date(Math.max(Date.now(), new Date(C.camp.start).getTime()))) : ymd(new Date());
+  return `${[...dage.entries()].map(([k, l]) => `<section class="week"><h2>${dagNavn(new Date(l[0].start))}</h2><ul class="prog">${l.map(p => {
+      const s = new Date(p.start), e = p.slut ? new Date(p.slut) : null, igang = s <= nu && (e ? e >= nu : s.getTime() + 36e5 >= nu);
+      return `<li class="${igang ? "now" : p === naeste ? "next" : ""}"><span class="pt">${kl(s)}${e ? `–${kl(e)}` : ""}</span>
+        <span class="pm"><b>${esc(p.titel)}</b>${igang ? " (nu)" : p === naeste ? " (næste)" : ""}${p.sted ? `<br><span class="muted">${esc(p.sted)}</span>` : ""}${p.note ? `<br>${esc(p.note)}` : ""}</span>
+        <button type="button" class="linkbtn dark" data-a="c-sletprog" data-id="${p.id}" aria-label="Slet ${esc(p.titel)}">Slet</button></li>`; }).join("")}</ul></section>`).join("")
+    || `<p class="muted">Programmet er tomt. Tilføj punkter herunder.</p>`}
+    <form class="memberform" id="c-progform"><h4>Tilføj til programmet</h4>
+      <label>Dag<input type="date" name="dag" id="cp-dag" value="${dflt}" required></label>
+      <label>Fra<input type="time" name="fra" id="cp-fra" required></label>
+      <label>Til<input type="time" name="til" id="cp-til"></label>
+      <label>Hvad<input type="text" name="titel" id="cp-titel" placeholder="Fx Træning, Frokost" required></label>
+      <label class="wide">Sted<input type="text" name="sted" id="cp-sted"></label>
+      <label class="wide">Note<input type="text" name="note" id="cp-note"></label>
+      <button type="submit" class="btn btn--primary">Tilføj</button></form>`;
+}
+
+function cBoern() {
+  const C = S.camp;
+  const l = C.boern.slice().sort((a, b) => (a.status === 2) - (b.status === 2) || a.navn.localeCompare(b.navn, "da"));
+  return `<p class="muted">Tryk på et barn for at se og rette oplysninger. Kun holdledere kan se dem.</p>
+    <ul class="kids camp-kids">${l.map(b => {
+      const aaben = CP.barn === b.id, mark = [b.allergier && "Allergi", b.medicin && "Medicin", b.hensyn && "Hensyn"].filter(Boolean);
+      return `<li class="ckid${b.status === 2 ? " off" : ""}"><button type="button" class="ckid-head" data-a="c-barn" data-b="${b.id}" aria-expanded="${aaben}">
+        <b>${esc(b.navn)}</b><span>${b.status === 2 ? "Frameldt" : mark.map(m => `<em class="flag">${m}</em>`).join("")}</span></button>
+        ${aaben ? `<div class="ckid-body">
+          <dl><dt>Forælder</dt><dd>${esc(b.foraelder_navn) || "Ikke udfyldt"}${b.foraelder_tlf ? `, ${telLink(b.foraelder_tlf)}` : ""}</dd>
+          <dt>Allergier</dt><dd>${esc(b.allergier) || "Ingen noteret"}</dd><dt>Medicin</dt><dd>${esc(b.medicin) || "Ingen noteret"}</dd>
+          <dt>Særlige hensyn</dt><dd>${esc(b.hensyn) || "Ingen noteret"}</dd><dt>Værelse</dt><dd>${esc(b.vaerelse) || "Ikke fordelt"}</dd></dl>
+          <form class="memberform cb-form" data-b="${b.id}"><h4>Ret oplysninger</h4>
+            <label>Forælder<input type="text" name="fn" id="cb-fn-${b.id}" value="${esc(b.foraelder_navn)}"></label>
+            <label>Telefon<input type="tel" name="ft" id="cb-ft-${b.id}" value="${esc(b.foraelder_tlf)}"></label>
+            <label class="wide">Allergier<input type="text" name="al" id="cb-al-${b.id}" value="${esc(b.allergier)}"></label>
+            <label class="wide">Medicin<input type="text" name="me" id="cb-me-${b.id}" value="${esc(b.medicin)}"></label>
+            <label class="wide">Særlige hensyn<input type="text" name="he" id="cb-he-${b.id}" value="${esc(b.hensyn)}"></label>
+            <button type="submit" class="btn btn--primary">Gem</button>
+            <button type="button" class="btn btn--secondary" data-a="c-sletbarn" data-b="${b.id}">Fjern fra campen</button></form></div>` : ""}</li>`; }).join("")}</ul>
+    <form class="memberform" id="c-barnform"><h4>Tilføj barn</h4>
+      <label class="wide">Navn<input type="text" name="navn" id="cn-navn" required autocomplete="off"></label>
+      <button type="submit" class="btn btn--secondary">Tilføj</button></form>`;
+}
+
+function cVaerelser() {
+  const C = S.camp, aktive = C.boern.filter(b => b.status !== 2);
+  const rum = [...new Set(aktive.map(b => b.vaerelse).filter(Boolean))].sort((a, b) => a.localeCompare(b, "da", { numeric: true }));
+  const grupper = [...rum.map(r => [r, aktive.filter(b => b.vaerelse === r)]), ["", aktive.filter(b => !b.vaerelse)]].filter(([, l]) => l.length);
+  return `<p class="muted">Skriv et værelse ud for hvert barn. Børn med samme værelse samles.</p>
+    <datalist id="rum-liste">${rum.map(r => `<option value="${esc(r)}">`).join("")}</datalist>
+    ${grupper.map(([r, l]) => `<section class="week"><h2>${r ? `Værelse ${esc(r)}` : "Uden værelse"} (${l.length})</h2><ul class="rooms">${l.map(b =>
+      `<li><span>${esc(b.navn)}</span><input type="text" list="rum-liste" class="rum" id="rum-${b.id}" data-b="${b.id}" value="${esc(b.vaerelse)}" placeholder="Værelse" aria-label="Værelse for ${esc(b.navn)}"></li>`).join("")}</ul></section>`).join("")}`;
+}
+
+function cPakke() {
+  const C = S.camp, aktive = C.boern.filter(b => b.status !== 2);
+  const barn = aktive.find(b => b.id === CP.pakBarn);
+  const pakket = (bid, pid) => C.pakket.some(x => x.barn_id === bid && x.punkt_id === pid);
+  const status = aktive.map(b => [b, C.pakke.filter(p => pakket(b.id, p.id)).length]);
+  return `${C.pakke.length ? "" : `<p class="muted">Pakkelisten er tom.</p><button type="button" class="btn btn--secondary" data-a="c-stdpakke">Brug standardliste</button>`}
+    ${C.pakke.length ? `<h3 class="sec">Tjek et barns taske</h3>
+      <label class="assign">Barn<select data-a="c-pakbarn"><option value="">Vælg barn</option>${aktive.map(b => `<option value="${b.id}"${b.id === CP.pakBarn ? " selected" : ""}>${esc(b.navn)}</option>`).join("")}</select></label>
+      ${barn ? `<ul class="kidgrid">${C.pakke.map(p => `<li><button type="button" class="kidbtn" data-a="c-pak" data-p="${p.id}" data-b="${barn.id}" aria-pressed="${pakket(barn.id, p.id)}"><span>${esc(p.tekst)}</span><small>${pakket(barn.id, p.id) ? "Pakket" : "Mangler"}</small></button></li>`).join("")}</ul>` : ""}
+      <h3 class="sec">Overblik</h3><ul class="swimmers">${status.map(([b, n]) => `<li data-s="${n === C.pakke.length ? "ok" : "fra"}"><span>${esc(b.navn)}</span><span class="muted">${n} af ${C.pakke.length}</span></li>`).join("")}</ul>` : ""}
+    <h3 class="sec">Pakkeliste</h3>
+    <ul class="prog">${C.pakke.map(p => `<li><span class="pm">${esc(p.tekst)}</span><button type="button" class="linkbtn dark" data-a="c-sletpunkt" data-id="${p.id}" aria-label="Slet ${esc(p.tekst)}">Slet</button></li>`).join("")}</ul>
+    <form class="countform" id="c-pakform"><label for="cpk-tekst">Tilføj til pakkelisten</label>
+      <input type="text" id="cpk-tekst" name="tekst" required><button type="submit" class="btn btn--secondary">Tilføj</button></form>`;
+}
+
+async function cGør(fn, besked) {
+  try { CP.besked = ""; await fn(); if (besked) CP.besked = besked; await hent(); }
+  catch (e) { CP.besked = e.message || "Noget gik galt"; }
+  tegn();
+}
+const campId = () => S.camp.camp?.id;
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const d = b.dataset, T = (op, t, x, m) => api.tabel(op, t, x, m);
+  switch (d.a) {
+    case "c-del": CP.del = d.k; CP.besked = ""; try { localStorage.setItem("campdel", d.k); } catch (e) {} return tegn();
+    case "c-retcamp": CP.retCamp = !CP.retCamp; return tegn();
+    case "c-barn": CP.barn = CP.barn === +d.b ? null : +d.b; return tegn();
+    case "c-tael": return cGør(() => b.getAttribute("aria-pressed") === "true"
+      ? T("delete", "camp_tjek", null, { taelling_id: +d.t, barn_id: +d.b })
+      : T("insert", "camp_tjek", { taelling_id: +d.t, barn_id: +d.b, af: S.mig.navn }));
+    case "c-slettael": CP.taelling = null; return cGør(() => T("delete", "camp_taelling", null, { id: +d.t }), "Tællingen er slettet.");
+    case "c-sletprog": return cGør(() => T("delete", "camp_program", null, { id: +d.id }));
+    case "c-sletbarn": CP.barn = null; return cGør(() => T("delete", "camp_boern", null, { id: +d.b }), "Barnet er fjernet fra campen.");
+    case "c-pak": return cGør(() => b.getAttribute("aria-pressed") === "true"
+      ? T("delete", "camp_pakket", null, { punkt_id: +d.p, barn_id: +d.b })
+      : T("insert", "camp_pakket", { punkt_id: +d.p, barn_id: +d.b }));
+    case "c-sletpunkt": return cGør(() => T("delete", "camp_pakkeliste", null, { id: +d.id }));
+    case "c-stdpakke": return cGør(() => T("insert", "camp_pakkeliste", STANDARD_PAKKE.map((t, i) => ({ camp_id: campId(), tekst: t, sortering: i }))), "Standardlisten er tilføjet. Ret den til efter behov.");
+  }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.a === "c-valgtael") { CP.taelling = +t.value; tegn(); }
+  if (t.dataset.a === "c-pakbarn") { CP.pakBarn = +t.value || null; tegn(); }
+  if (t.classList.contains("rum")) cGør(() => api.tabel("update", "camp_boern", { vaerelse: t.value.trim() }, { id: +t.dataset.b }));
+});
+document.addEventListener("submit", e => {
+  const f = e.target, T = (op, t, x, m) => api.tabel(op, t, x, m);
+  const dag = (d, tid) => { if (!d) return null; const [y, m, dd] = d.split("-").map(Number); const [h, mi] = (tid || "00:00").split(":").map(Number); return new Date(y, m - 1, dd, h, mi).toISOString(); };
+  if (f.id === "c-campform") {
+    e.preventDefault();
+    const r = { navn: f.navn.value.trim(), start: dag(f.fra.value, "08:00"), slut: dag(f.til.value, "18:00"), sted: f.sted.value.trim(), info: f.info.value.trim() };
+    CP.retCamp = false;
+    return cGør(() => campId() ? T("update", "camps", r, { id: campId() }) : T("insert", "camps", r), campId() ? "Campen er gemt." : "Campen er oprettet.");
+  }
+  if (f.id === "c-taelform") { e.preventDefault(); CP.taelling = null; return cGør(() => T("insert", "camp_taelling", { camp_id: campId(), navn: f.navn.value.trim(), af: S.mig.navn })); }
+  if (f.id === "c-progform") { e.preventDefault(); return cGør(() => T("insert", "camp_program", { camp_id: campId(), start: dag(f.dag.value, f.fra.value), slut: f.til.value ? dag(f.dag.value, f.til.value) : null, titel: f.titel.value.trim(), sted: f.sted.value.trim(), note: f.note.value.trim() })); }
+  if (f.id === "c-barnform") { e.preventDefault(); return cGør(() => T("insert", "camp_boern", { camp_id: campId(), navn: f.navn.value.trim(), status: 1 }), "Barnet er tilføjet."); }
+  if (f.classList.contains("cb-form")) { e.preventDefault(); return cGør(() => T("update", "camp_boern", { foraelder_navn: f.fn.value.trim(), foraelder_tlf: f.ft.value.trim(), allergier: f.al.value.trim(), medicin: f.me.value.trim(), hensyn: f.he.value.trim() }, { id: +f.dataset.b }), "Oplysningerne er gemt."); }
+  if (f.id === "c-pakform") { e.preventDefault(); return cGør(() => T("insert", "camp_pakkeliste", { camp_id: campId(), tekst: f.tekst.value.trim(), sortering: S.camp.pakke.length })); }
+});
 
 let ventende;
 async function start() {

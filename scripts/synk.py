@@ -137,6 +137,8 @@ def synk(akt: list[dict], cfg: dict, idag: date):
 
     staevne_ord = [o.lower() for o in cfg.get("staevne_ord", ["stævne"])]
     staevner = []                                       # (aktivitet, deltagerliste)
+    camp_ord = [o.lower() for o in cfg.get("camp_ord", ["camp", "lejr"])]
+    camps = []
     rækker, deltagelse, ids = [], [], set()
     fundet = {f["id"]: [0, 0, 0] for f in familier}   # fundet, ikke fundet, flere med samme navn
     for a in akt:
@@ -156,6 +158,8 @@ def synk(akt: list[dict], cfg: dict, idag: date):
         brugere = a.get("activities_users") or []
         if any(o in navn.lower() for o in staevne_ord):
             staevner.append((rækker[-1], brugere))
+        elif any(o in navn.lower() for o in camp_ord):
+            camps.append((rækker[-1], brugere))
         for f in familier:
             u = match_barn(f, brugere)
             if u and not f.get("holdsport_id") and u.get("user_id"):
@@ -190,6 +194,23 @@ def synk(akt: list[dict], cfg: dict, idag: date):
                "resolution=merge-duplicates,return=minimal")
         tilm = sum(1 for x in svømmere.values() if x["status"] == 1)
         print(f"Stævne {r['start'][:10]}: {tilm} tilmeldte af {len(svømmere)} på listen")
+
+    # Camps og deres børn (oplysninger, værelser osv. som holdlederne har skrevet, røres ikke).
+    for r, brugere in camps:
+        c = db("POST", "camps?on_conflict=aktivitet_id",
+               [{"aktivitet_id": r["id"], "navn": r["navn"], "start": r["start"], "slut": r["slut"],
+                 "sted": r["sted"], "info": r["kommentar"], "opdateret": r["opdateret"]}],
+               "resolution=merge-duplicates,return=representation")[0]
+        børn = {}
+        for u in brugere:
+            n = str(u.get("name") or "").strip()
+            if n:
+                børn[n] = {"camp_id": c["id"], "navn": n, "holdsport_id": u.get("user_id"),
+                           "status": u.get("status_code") if u.get("status_code") in (1, 2) else None}
+        if børn:
+            db("POST", "camp_boern?on_conflict=camp_id,navn", list(børn.values()),
+               "resolution=merge-duplicates,return=minimal")
+        print(f"Camp {r['start'][:10]}: {sum(1 for x in børn.values() if x['status'] == 1)} tilmeldte")
 
     # Nye ture: kun for aktiviteter der ikke har nogen endnu.
     har = {t["aktivitet_id"] for t in db("GET", "ture?select=aktivitet_id&aktivitet_id=in.(" +

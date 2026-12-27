@@ -20,3 +20,6 @@ spring_over: ["aflyst"]
 # Aktiviteter hvis navn indeholder et af disse ord, bliver også oprettet som stævner
 # i appens Stævne-fane, med holdets tilmeldte svømmere.
 staevne_ord: ["stævne"]
+
+# Aktiviteter med et af disse ord bliver oprettet i Camp-fanen (kun for holdledere).
+camp_ord: ["camp", "lejr"]

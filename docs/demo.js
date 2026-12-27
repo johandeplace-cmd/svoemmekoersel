@@ -35,10 +35,67 @@ window.SVK_DEMO_API = () => {
         if (st === "med" && t.udbudt_af === f && t.status === "udbudt" && t.auto_udbudt) { Object.assign(t, { status: "tildelt", familie_id: f, udbudt_af: null, auto_udbudt: false }); system(p_aktivitet, `${barn} er meldt til igen, så turen går tilbage til ${barn}s familie.`); }
       }
     },
+    tjek_punkt({ p_loeb, p_punkt, p_til }) {
+      if (!hl()) fejl("Kun holdledere kan krydse af");
+      D.st.tjek = D.st.tjek.filter(x => !(x.loeb_id === p_loeb && x.punkt === p_punkt));
+      if (p_til) D.st.tjek.push({ loeb_id: p_loeb, punkt: p_punkt, af: min().navn, tid: new Date().toISOString() });
+    },
+    saet_forsinkelse({ p_staevne, p_min }) { if (!hl()) fejl("Kun holdledere"); D.st.staevner.find(x => x.id === p_staevne).forsinkelse_min = Math.max(-60, Math.min(180, p_min)); },
+    gem_loeb({ p_staevne, p_loeb }) {
+      if (!hl()) fejl("Kun holdledere");
+      for (const x of p_loeb) {
+        const nr = x.loeb_nr === "" ? null : +x.loeb_nr;
+        let l = D.st.loeb.find(y => y.svoemmer_id === +x.svoemmer_id && y.loeb_nr === nr);
+        if (!l) D.st.loeb.push(l = { id: næste++, staevne_id: p_staevne, svoemmer_id: +x.svoemmer_id, loeb_nr: nr });
+        Object.assign(l, { disciplin: x.disciplin || "", heat: x.heat === "" || x.heat == null ? null : +x.heat, bane: x.bane === "" || x.bane == null ? null : +x.bane, starttid: x.starttid || null, tilmeldt_tid: x.tilmeldt_tid || "" });
+      }
+    },
+    slet_loeb({ p_loeb }) { if (!hl()) fejl("Kun holdledere"); D.st.loeb = D.st.loeb.filter(l => l.id !== p_loeb); D.st.tjek = D.st.tjek.filter(t => t.loeb_id !== p_loeb); },
+    tilfoej_svoemmer({ p_staevne, p_navn }) { if (!hl()) fejl("Kun holdledere"); D.st.sv.push({ id: næste++, staevne_id: p_staevne, navn: p_navn.trim(), status: 1 }); },
+    saet_holdleder({ p_email, p_til }) { if (!min().admin) fejl("Kun admin"); D.medlemmer.find(m => m.email === p_email).holdleder = p_til; },
+    gem_program({ p_staevne, p_program }) { if (!hl()) fejl("Kun holdledere"); const st = D.st.staevner.find(x => x.id === p_staevne); st.program = p_program; D.st.loeb.filter(l => l.staevne_id === p_staevne && !l.disciplin).forEach(l => { l.disciplin = p_program.find(p => p.nr === l.loeb_nr)?.disciplin || ""; }); },
     gem_medlem({ p_email, p_familie, p_navn, p_admin }) { if (!min().admin) fejl("Kun admin"); const e = p_email.trim().toLowerCase(); D.medlemmer = D.medlemmer.filter(m => m.email !== e); D.medlemmer.push({ email: e, familie_id: p_familie, navn: p_navn.trim(), admin: !!p_admin }); },
     fjern_medlem({ p_email }) { if (!min().admin) fejl("Kun admin"); D.medlemmer = D.medlemmer.filter(m => m.email !== p_email); },
   };
   const kopi = x => JSON.parse(JSON.stringify(x));
+  const hl = () => min().admin || min().holdleder;
+  if (!D.st) D.st = demoStaevne();
+  if (!D.cp) D.cp = demoCamp();
+  function campVisning() {
+    const c = D.cp.camps.at(-1); if (!c) return { camp: null, boern: [], program: [], taelling: [], tjek: [], pakke: [], pakket: [] };
+    const af = t => D.cp[t].filter(x => x.camp_id === c.id);
+    const taelling = af("camp_taelling").sort((a, b) => b.oprettet.localeCompare(a.oprettet)), pakke = af("camp_pakkeliste");
+    return { camp: c, boern: af("camp_boern").sort((a, b) => a.navn.localeCompare(b.navn, "da")), program: af("camp_program").sort((a, b) => a.start.localeCompare(b.start)),
+      taelling, tjek: D.cp.camp_tjek.filter(x => taelling.some(t => t.id === x.taelling_id)), pakke, pakket: D.cp.camp_pakket.filter(x => pakke.some(p => p.id === x.punkt_id)) };
+  }
+  function demoCamp() {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const t = (dag, h, m = 0) => { const d = new Date(d0); d.setDate(d.getDate() + dag); d.setHours(h, m); return d.toISOString(); };
+    const navne = D.familier.map(f => f.barn).concat(["Oskar", "Freja", "Emil", "Ida", "Noah", "Alma"]);
+    const info = { 1: ["Henrik", "40 12 34 56", "Nødder", "", ""], 3: ["Maja", "22 33 44 55", "", "Astmaspray morgen og aften", ""], 6: ["", "", "", "", "Bliver nemt kold, ekstra trøje"] };
+    const boern = navne.map((n, i) => ({ id: 8000 + i, camp_id: 1, navn: n, status: n === "Freja" ? 2 : 1, foraelder_navn: info[i]?.[0] || "", foraelder_tlf: info[i]?.[1] || "",
+      allergier: info[i]?.[2] || "", medicin: info[i]?.[3] || "", hensyn: info[i]?.[4] || "", vaerelse: i < 4 ? "1" : i < 7 ? "2" : "" }));
+    const prog = [[0, 7, 30, 8, 0, "Morgenmad", "Kantinen"], [0, 8, 30, 10, 0, "Træning 1", "Svømmehallen"], [0, 12, 0, 12, 45, "Frokost", "Kantinen"],
+      [0, 14, 0, 16, 0, "Træning 2", "Svømmehallen"], [0, 18, 0, 19, 0, "Aftensmad", "Kantinen"], [0, 21, 0, null, null, "Sengetid", ""],
+      [1, 7, 30, 8, 0, "Morgenmad", "Kantinen"], [1, 9, 0, 11, 0, "Træning 3", "Svømmehallen"], [1, 13, 0, null, null, "Hjemrejse", "Bussen ved hallen"]];
+    return { camps: [{ id: 1, navn: "VG5 vintercamp (prototype)", start: t(0, 8), slut: t(1, 14), sted: "Svømmecenter Korsør", info: "Afgang fra Rødovre Station kl. 7.00." }],
+      camp_boern: boern, camp_program: prog.map(([d, h, m, h2, m2, titel, sted], i) => ({ id: 8100 + i, camp_id: 1, start: t(d, h, m), slut: h2 == null ? null : t(d, h2, m2), titel, sted, note: "" })),
+      camp_taelling: [{ id: 8200, camp_id: 1, navn: "Afgang", oprettet: new Date(Date.now() - 36e5).toISOString(), af: "Sofie" }],
+      camp_tjek: boern.filter(b => b.status === 1 && b.id % 3 !== 0).map(b => ({ taelling_id: 8200, barn_id: b.id, af: "Sofie", tid: new Date().toISOString() })),
+      camp_pakkeliste: [], camp_pakket: [] };
+  }
+  function demoStaevne() {
+    const nu = Date.now(), om = m => new Date(nu + m * 6e4).toISOString();
+    const navne = D.familier.map(f => f.barn).concat(["Oskar", "Freja", "Emil", "Ida"]);
+    const sv = navne.map((n, i) => ({ id: 9000 + i, staevne_id: 1, navn: n, status: n === "Freja" ? 2 : 1 }));
+    const plan = [[0, 3, "50 fri, drenge gruppe C", 1, 2, 12, "45,32"], [1, 4, "50 fri, piger gruppe C", 1, 1, 22, "47,80"],
+      [2, 4, "50 fri, piger gruppe C", 2, 5, 35, "46,02"], [6, 5, "100 medley, drenge gruppe B", 2, 3, 48, "1.38,40"],
+      [3, 10, "100 bryst, piger gruppe C", 1, 6, 70, "1.49,00"], [0, 9, "100 bryst, drenge gruppe C", 1, 3, 95, "1.52,10"],
+      [7, 13, "100 fri, piger gruppe B", 3, 4, 120, "1.21,50"], [4, 1, "100 ryg, drenge gruppe B", 2, 2, -40, "1.35,20"]];
+    const loeb = plan.map(([i, nr, disc, heat, bane, m, tid], k) => ({ id: 9500 + k, staevne_id: 1, svoemmer_id: 9000 + i, loeb_nr: nr, disciplin: disc, heat, bane, starttid: om(m), tilmeldt_tid: tid }));
+    const tjek = [{ loeb_id: 9500, punkt: "mad", af: "Sofie", tid: om(-50) }, { loeb_id: 9500, punkt: "opvarmning", af: "Sofie", tid: om(-35) }];
+    return { staevner: [{ id: 1, navn: "VG17 Adventsstævne (prototype)", start: om(-180), slut: om(300), sted: "Glostrup svømmehal, Christiansvej 2", info: "Mødes kl. 08:00 omklædt på kanten. Stævnestart kl. 10:00.", forsinkelse_min: 0 }], sv, loeb, tjek };
+  }
   function skal(a, f) { const d = D.deltagelse.find(x => x.aktivitet_id === a && x.familie_id === f); return d?.koersel || (d?.holdsport_status === 1 ? "med" : d?.holdsport_status === 2 ? "ikke_med" : null); }
   function system(a, tekst) { D.beskeder.push({ id: næste++, aktivitet_id: a, email: "system", navn: "Svømmekørsel", tekst, oprettet: new Date().toISOString() }); }
   return {
@@ -47,10 +104,18 @@ window.SVK_DEMO_API = () => {
     async login() {}, async logout() {},
     async inviter(email) { const m = D.medlemmer.find(x => x.email === email); if (m) m.inviteret = new Date().toISOString(); },
     async medlemStatus() { return kopi({ status: D.medlemmer.map(m => ({ email: m.email, inviteret: m.inviteret || null, mail_sendt: null, sidst_inde: m.sidst_inde || null })), anmodninger: [] }); },
-    async hent() { return kopi({ st: D.st || { staevner: [], sv: [], loeb: [], tjek: [] }, familier: D.familier, medlemmer: D.medlemmer, aktiviteter: D.aktiviteter, ture: D.ture, deltagelse: D.deltagelse, beskeder: D.beskeder.map(b => ({ aktivitet_id: b.aktivitet_id })) }); },
+    async hent() { return kopi({ camp: campVisning(), st: D.st || { staevner: [], sv: [], loeb: [], tjek: [] }, familier: D.familier, medlemmer: D.medlemmer, aktiviteter: D.aktiviteter, ture: D.ture, deltagelse: D.deltagelse, beskeder: D.beskeder.map(b => ({ aktivitet_id: b.aktivitet_id })) }); },
     async beskeder(aid) { return kopi(D.beskeder.filter(b => b.aktivitet_id === aid)); },
     async skriv(aid, tekst, m) { D.beskeder.push({ id: næste++, aktivitet_id: aid, email: m.email, navn: m.navn, tekst, oprettet: new Date().toISOString() }); },
     async rpc(fn, args) { rpc[fn](args); },
+    async tabel(op, t, data, match) {
+      if (!hl()) fejl("Kun holdledere");
+      const T = D.cp[t] ||= [], hit = r => Object.entries(match || {}).every(([k, v]) => r[k] === v);
+      if (op === "insert") for (const r of [].concat(data)) T.push({ id: næste++, oprettet: new Date().toISOString(), tid: new Date().toISOString(), ...r });
+      else if (op === "update") T.filter(hit).forEach(r => Object.assign(r, data));
+      else D.cp[t] = T.filter(r => !hit(r));
+      if (t === "camp_boern" && op === "delete") D.cp.camp_tjek = D.cp.camp_tjek.filter(x => x.barn_id !== match.id);
+    },
     lyt() {},
     skift(e) { mig = e; },
     skiftHtml(e) {

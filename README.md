@@ -11,7 +11,7 @@ link på mail og kan:
 - tilmelde eller framelde deres barn kørslen, hvis Holdsport ikke siger det
 - skrive i en tråd ved hver aktivitet
 
-**Stævne-fanen** (holdledere): holdets tilmeldte svømmere hentes fra Holdsport. Heatlisten indlæses som PDF, og appen viser hvem der skal i vandet næst, med en fælles tjekliste pr. løb (spist, varmet op, tisset af, hætte og briller, ved skamlen) og mulighed for at rette tiderne, hvis stævnet er forsinket.
+**Stævne-fanen** (holdledere): holdets tilmeldte svømmere hentes fra Holdsport. Heatlisten indlæses som PDF, og appen viser hvem der skal i vandet næst, med en fælles tjekliste pr. løb. Stævnets invitation kan indlæses, så disciplinen udfyldes ud fra løbsnummeret (spist, varmet op, tisset af, hætte og briller, ved skamlen) og mulighed for at rette tiderne, hvis stævnet er forsinket.
 
 Træninger på en familie med fast dag tildeles den familie. Alt andet står som
 ledigt, til nogen tager det.
@@ -54,3 +54,9 @@ mellem forældre øverst for at se det fra deres side.
 ```bash
 python -m http.server -d docs
 ```
+
+## Camp (kun holdledere)
+
+Én camp ad gangen, hentet fra Holdsport (aktivitet med "camp" eller "lejr" i navnet) eller oprettet i appen.
+Tælling af børn (afgang, bus, sengetid), program dag for dag, børneoplysninger (forælder, telefon, allergier,
+medicin, hensyn), værelsesfordeling og pakkeliste med tjek af hvert barns taske. Kun holdledere kan se data.

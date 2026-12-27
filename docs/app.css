@@ -252,3 +252,37 @@ select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .imp-list input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--color-accent); flex: none; }
 .memberform h4 { grid-column: 1 / -1; }
 @media (max-width: 40rem) { .race-when b { font-size: var(--text-lg); } }
+
+/* ── Camp ────────────────────────────────────────────────── */
+.countform { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-xs); margin-top: var(--space-md); }
+.countform label { width: 100%; font: 600 var(--text-sm) var(--font-outlier); }
+.countform input { flex: 1 1 12rem; }
+.count { display: grid; gap: var(--space-2xs); margin-top: var(--space-md); padding: var(--space-md); background: var(--color-accent-2); color: var(--color-accent-2-ink); }
+.count.all { background: var(--color-accent); color: var(--color-accent-ink); }
+.count b { font: 900 var(--text-2xl)/1 var(--font-display); font-stretch: 140%; font-variant-numeric: tabular-nums; }
+.kidgrid { list-style: none; margin: var(--space-sm) 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-xs); }
+.kidbtn { width: 100%; display: grid; gap: var(--space-3xs); justify-items: start; min-height: 64px; padding: var(--space-sm); border: 0; border-radius: 0; text-align: left; cursor: pointer; background: transparent; color: var(--color-ink); box-shadow: inset 0 0 0 2px var(--color-ink); font: 600 var(--text-md)/1.2 var(--font-body); transition: background-color var(--dur-micro) var(--ease-out); }
+.kidbtn small { font: 400 var(--text-xs) var(--font-body); color: var(--color-muted); }
+.kidbtn:hover { background: var(--color-paper-2); }
+.kidbtn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.kidbtn[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); box-shadow: none; }
+.kidbtn[aria-pressed="true"] small { color: inherit; opacity: 0.8; }
+.prog { list-style: none; margin: 0; padding: 0; }
+.prog li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-md); align-items: start; padding: var(--space-sm) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
+.prog li.now { box-shadow: inset 4px 0 0 var(--color-accent-2); padding-left: var(--space-sm); background: var(--color-paper-2); }
+.prog li.next { box-shadow: inset 4px 0 0 var(--color-accent); padding-left: var(--space-sm); }
+.prog .pt { font: 600 var(--text-md) var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prog li:not(:has(.pt)) { grid-template-columns: minmax(0, 1fr) auto; }
+.camp-kids .ckid { border-bottom: var(--rule-hair) solid var(--color-rule); }
+.ckid-head { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); min-height: 52px; padding: var(--space-xs) 0; border: 0; background: transparent; color: var(--color-ink); font: inherit; text-align: left; cursor: pointer; }
+.ckid-head:hover { background: var(--color-paper-2); }
+.ckid-head:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.ckid.off .ckid-head { color: var(--color-muted); }
+.flag { font-style: normal; font: 600 var(--text-xs)/1 var(--font-outlier); padding: var(--space-3xs) var(--space-xs); margin-left: var(--space-3xs); background: var(--color-accent-2); color: var(--color-accent-2-ink); }
+.ckid-body { padding-bottom: var(--space-md); }
+.ckid-body dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2xs) var(--space-md); margin: 0; }
+.ckid-body dt { font: 600 var(--text-sm) var(--font-outlier); color: var(--color-muted); }
+.ckid-body dd { margin: 0; }
+.ckid-body a { color: var(--color-ink); text-decoration: underline 2px var(--color-accent); text-underline-offset: 0.2em; }
+.rooms { list-style: none; margin: 0; padding: 0; }
+.rooms li { display: grid; grid-template-columns: minmax(0, 1fr) 8rem; gap: var(--space-sm); align-items: center; padding: var(--space-xs) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
