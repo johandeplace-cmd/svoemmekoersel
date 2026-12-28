@@ -76,6 +76,10 @@ def hent_aktiviteter(hold_id: int, fra: date, til: date) -> list[dict]:
 
 
 # ── Supabase (PostgREST) ─────────────────────────────────────────────────────
+class DbFejl(Exception):
+    pass
+
+
 def db(metode: str, sti: str, data=None, prefer: str = ""):
     url = miljoe("SUPABASE_URL").rstrip("/") + "/rest/v1/" + sti
     nøgle = miljoe("SUPABASE_SERVICE_KEY")
@@ -91,7 +95,7 @@ def db(metode: str, sti: str, data=None, prefer: str = ""):
             txt = r.read()
             return json.loads(txt) if txt else None
     except urllib.error.HTTPError as e:
-        sys.exit(f"Supabase svarede {e.code} på {metode} {sti}: {e.read().decode()[:400]}")
+        raise DbFejl(f"Supabase svarede {e.code} på {metode} {sti}: {e.read().decode()[:400]}")
 
 
 # ── Hjælpere ─────────────────────────────────────────────────────────────────
@@ -177,6 +181,21 @@ def synk(akt: list[dict], cfg: dict, idag: date):
         db("POST", "deltagelse?on_conflict=aktivitet_id,familie_id", deltagelse,
            "resolution=merge-duplicates,return=minimal")
 
+    # Stævner og camps er ekstra dele: fejler de (fx før databasen er opdateret), fortsætter resten.
+    try:
+        synk_staevner(staevner)
+    except DbFejl as e:
+        print(f"⚠ Stævner blev ikke gemt: {e}")
+    try:
+        synk_camps(camps)
+    except DbFejl as e:
+        print(f"⚠ Camps blev ikke gemt: {e}")
+
+    # Nye ture: kun for aktiviteter der ikke har nogen endnu.
+    nye_ture(rækker, familier, ids, idag, fundet)
+
+
+def synk_staevner(staevner):
     # Stævner og deres svømmere (forsinkelse og løb, som holdlederne har sat, røres ikke).
     for r, brugere in staevner:
         st = db("POST", "staevner?on_conflict=aktivitet_id",
@@ -195,6 +214,9 @@ def synk(akt: list[dict], cfg: dict, idag: date):
         tilm = sum(1 for x in svømmere.values() if x["status"] == 1)
         print(f"Stævne {r['start'][:10]}: {tilm} tilmeldte af {len(svømmere)} på listen")
 
+
+
+def synk_camps(camps):
     # Camps og deres børn (oplysninger, værelser osv. som holdlederne har skrevet, røres ikke).
     for r, brugere in camps:
         c = db("POST", "camps?on_conflict=aktivitet_id",
@@ -212,6 +234,8 @@ def synk(akt: list[dict], cfg: dict, idag: date):
                "resolution=merge-duplicates,return=minimal")
         print(f"Camp {r['start'][:10]}: {sum(1 for x in børn.values() if x['status'] == 1)} tilmeldte")
 
+
+def nye_ture(rækker, familier, ids, idag, fundet):
     # Nye ture: kun for aktiviteter der ikke har nogen endnu.
     har = {t["aktivitet_id"] for t in db("GET", "ture?select=aktivitet_id&aktivitet_id=in.(" +
                                           ",".join(str(i) for i in ids) + ")")} if ids else set()

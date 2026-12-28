@@ -115,11 +115,13 @@ async function hent() {
   S.mig = S.medlemmer.find(m => m.email === S.email) || null;
   S.st = d.st || { staevner: [], sv: [], loeb: [], tjek: [] };
   S.camp = d.camp || { camp: null, boern: [], program: [], taelling: [], tjek: [], pakke: [], pakket: [] };
-  S.hl = !!(S.mig && (S.mig.admin || S.mig.holdleder));
+  const m = S.mig || {}, alt = !!m.admin;
+  S.adg = { koersel: alt || m.adgang_koersel !== false, staevne: alt || m.adgang_staevne !== false, camp: alt || !!m.adgang_camp || (m.adgang_camp === undefined && !!m.holdleder) };
+  S.hl = !!(S.mig && (alt || (m.holdleder && S.adg.staevne)));
   S.synk = d.aktiviteter.reduce((m, x) => x.opdateret > m ? x.opdateret : m, "");
 }
 
-const famNavn = id => S.fam[id]?.barn ?? "?";
+const famNavn = id => S.fam[id]?.barn ?? "";
 const erMin = t => t.status === "tildelt" && t.familie_id === S.mig?.familie_id;
 function barnStatus(aid, fid) {
   const d = S.delt[aid]?.[fid];
@@ -251,6 +253,8 @@ function plakat(a) {
 }
 
 const tid = d => d ? `${dato(new Date(d))} kl. ${kl(new Date(d))}` : "";
+const ADGANGE = [["koersel", "Kørsel", "adgang_koersel"], ["staevne", "Stævne", "adgang_staevne"], ["holdleder", "Holdleder", "holdleder"], ["camp", "Camp", "adgang_camp"]];
+const har = (m, felt) => felt === "adgang_camp" ? (m.adgang_camp ?? !!m.holdleder) : felt === "holdleder" ? !!m.holdleder : m[felt] !== false;
 function medlemStatus(m) {
   const st = (S.status || []).find(x => x.email === m.email) || {};
   const sendt = [st.inviteret, st.mail_sendt].filter(Boolean).sort().at(-1);
@@ -261,29 +265,36 @@ function medlemStatus(m) {
 
 function foraeldre() {
   if (!S.mig?.admin) return `<div class="state"><h2>Kun for admin</h2></div>`;
+  const forklaring = `<p class="muted">Tryk på en adgang for at slå den til eller fra. Kørsel er plan og ture, Stævne er stævnefanen, Holdleder giver afkrydsning ved stævner, og Camp er campfanen.</p>`;
   if (S.status === null) { hentStatus(); }
   const rk = S.medlemmer.slice().sort((a, b) => a.familie_id - b.familie_id || a.navn.localeCompare(b.navn, "da"));
   const n = { ok: 0, sendt: 0, ingen: 0 }; rk.forEach(m => n[medlemStatus(m).k]++);
   return `<section class="admin"><h2>Forældre med adgang</h2>
-    <p class="summary">${n.ok} har adgang, ${n.sendt} er inviteret men ikke logget ind, ${n.ingen} er ikke inviteret.</p>
+    ${forklaring}<p class="summary">${n.ok} har adgang, ${n.sendt} er inviteret men ikke logget ind, ${n.ingen} er ikke inviteret.</p>
     ${S.besked ? `<p class="state" role="status">${esc(S.besked)}</p>` : ""}
     ${(S.anmod || []).length ? `<section class="requests" aria-labelledby="anmod-h"><h3 id="anmod-h">Har bedt om adgang</h3>
       <p class="muted">Har prøvet at logge ind, men er ikke tilføjet. Vælg barn og giv adgang.</p>
       <ul class="members">${S.anmod.map((a, i) => `<li class="member" data-s="anmod"><div class="member-who"><b>${esc(a.email)}</b><span class="muted">Seneste forsøg ${tid(a.seneste)}</span></div>
         <form class="grantform" data-e="${esc(a.email)}"><label>Navn<input type="text" name="navn" id="an-navn-${i}" required autocomplete="off"></label>
-          <label>Barn<select name="familie" id="an-fam-${i}">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)}</option>`).join("")}</select></label>
+          <label>Barn<select name="familie" id="an-fam-${i}">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)}</option>`).join("")}<option value="">Intet barn</option></select></label>
           <button type="submit" class="btn btn--primary">Giv adgang</button></form></li>`).join("")}</ul></section>` : ""}
     <ul class="members">${rk.map(m => { const st = medlemStatus(m), mig = m.email === S.email;
       return `<li class="member" data-s="${st.k}">
-        <div class="member-who"><span><b>${esc(m.navn)}</b>${m.admin ? " (admin)" : m.holdleder ? " (holdleder)" : ""}</span><span class="muted">${esc(famNavn(m.familie_id))}, ${esc(m.email)}</span></div>
+        <div class="member-who"><span><b>${esc(m.navn)}</b>${m.admin ? " (admin)" : m.holdleder ? " (holdleder)" : ""}</span><span class="muted">${m.familie_id ? `${esc(famNavn(m.familie_id))}, ` : "Intet barn, "}${esc(m.email)}</span></div>
         <div class="member-state"><span class="pill" data-s="${st.k}">${st.t}</span><small>${esc(st.d)}</small></div>
+        <div class="access" role="group" aria-label="Adgang for ${esc(m.navn)}">${m.admin ? `<span class="muted">Admin: adgang til alt</span>` : ADGANGE.map(([k, t, felt]) =>
+          `<button type="button" class="acc" data-a="adgang" data-e="${esc(m.email)}" data-k="${k}" aria-pressed="${har(m, felt)}"${k === "holdleder" && !har(m, "adgang_staevne") ? " disabled" : ""}>${t}</button>`).join("")}</div>
         <div class="member-act">${mig ? "" : `<button type="button" class="btn ${st.k === "ingen" ? "btn--primary" : "btn--secondary"}" data-a="inviter" data-e="${esc(m.email)}">${st.k === "ingen" ? "Send invitation" : "Send igen"}</button>
-          ${m.admin ? "" : `<button type="button" class="btn btn--secondary" data-a="holdleder" data-e="${esc(m.email)}" data-v="${m.holdleder ? "" : "1"}">${m.holdleder ? "Fjern som holdleder" : "Gør til holdleder"}</button>`}
           <button type="button" class="btn btn--secondary" data-a="fjern" data-e="${esc(m.email)}">Fjern</button>`}</div></li>`; }).join("")}</ul>
     <form class="memberform" id="nyt-medlem"><h3>Tilføj forælder</h3>
       <label>Navn<input type="text" name="navn" id="nm-navn" required autocomplete="off"></label>
       <label>Mail<input name="email" id="nm-mail" type="email" inputmode="email" required autocomplete="off"></label>
-      <label>Barn<select name="familie" id="nm-fam">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}</select></label>
+      <label>Barn<select name="familie" id="nm-fam">${S.familier.map(f => `<option value="${f.id}">${esc(f.barn)} (${esc(f.foraeldre)})</option>`).join("")}<option value="">Intet barn (fx hjælper)</option></select></label>
+      <fieldset class="wide accfs"><legend>Adgang</legend>
+        <label class="check"><input type="checkbox" name="koersel" id="nm-koersel" checked> Kørsel (plan og ture)</label>
+        <label class="check"><input type="checkbox" name="staevne" id="nm-staevne" checked> Stævne</label>
+        <label class="check"><input type="checkbox" name="holdleder" id="nm-holdleder"> Holdleder ved stævner</label>
+        <label class="check"><input type="checkbox" name="camp" id="nm-camp"> Camp</label></fieldset>
       <label class="check"><input type="checkbox" name="inviter" id="nm-inviter" checked> Send invitation med det samme</label>
       <label class="check"><input type="checkbox" name="admin" id="nm-admin"> Må også administrere</label>
       <button type="submit" class="btn btn--primary">Tilføj</button>
@@ -303,7 +314,10 @@ async function inviter(email) {
 }
 
 function tegn() {
-  const v = (location.hash.slice(1) || "plan");
+  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", S.mig?.admin && "foraeldre"].filter(Boolean);
+  let v = location.hash.slice(1) || tilladt[0] || "plan";
+  if (!tilladt.includes(v)) v = tilladt[0] || "plan";
+  document.querySelectorAll('#views a[data-v="plan"], #views a[data-v="ledige"], #views a[data-v="mine"]').forEach(a => { a.hidden = !S.adg.koersel; });
   document.querySelectorAll("#views a").forEach(a => a.setAttribute("aria-current", a.dataset.v === v ? "page" : "false"));
   const nu = Date.now(), kommende = S.akt.filter(a => a.e.getTime() >= nu);
   const ledige = kommende.filter(a => !a.aflyst && !ingenMed(a.id) && !minFrameldt(a.id) && (S.ture[a.id] || []).some(ledig));
@@ -311,9 +325,10 @@ function tegn() {
   $("#ledige-antal").textContent = ledige.length ? `(${ledige.length})` : "";
   $("#admin-link").hidden = !S.mig?.admin;
   let html = S.fejl ? `<div class="state error" role="alert"><p>${esc(S.fejl)}</p></div>` : "";
-  $("#staevne-link").hidden = !(S.st.staevner.length || S.hl);
-  $("#camp-link").hidden = !S.hl;
-  if (v === "camp") html += S.hl ? campSide() : `<div class="state"><h2>Kun for holdledere</h2></div>`;
+  $("#staevne-link").hidden = !S.adg.staevne;
+  $("#camp-link").hidden = !S.adg.camp;
+  if (!tilladt.length) html += `<div class="state"><h2>Ingen adgang endnu</h2><p>Bed en admin om at give dig adgang under Forældre.</p></div>`;
+  else if (v === "camp") html += campSide();
   else if (v === "staevne") html += staevneSide();
   else if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
@@ -328,7 +343,7 @@ function tegn() {
 }
 
 function header() {
-  $("#mig").innerHTML = S.mig ? `<span>${esc(S.mig.navn)}, ${esc(famNavn(S.mig.familie_id))}s familie</span>${
+  $("#mig").innerHTML = S.mig ? `<span>${esc(S.mig.navn)}${S.mig.familie_id ? `, ${esc(famNavn(S.mig.familie_id))}s familie` : ""}</span>${
     api.demo ? api.skiftHtml(S.mig.email) : `<button type="button" class="linkbtn" data-a="logud">Log ud</button>`}` : "";
   $("#views").hidden = !S.mig;
   $("#fod").innerHTML = `<p>${api.demo ? "Demo med eksempeldata. Intet gemmes. " : ""}Tider og til- og frameldinger hentes fra Holdsport hvert kvarter mellem kl. 5 og 23.${S.synk ? ` Sidst hentet ${dato(new Date(S.synk))} kl. ${kl(new Date(S.synk))}.` : ""}</p>`;
@@ -371,7 +386,7 @@ document.addEventListener("click", async e => {
     case "kors": return gør("saet_koersel", { p_aktivitet: aid, p_valg: b.dataset.v || null });
     case "note": S.noteForm.has(tid) ? S.noteForm.delete(tid) : S.noteForm.add(tid); tegn(); break;
     case "fjern": S.status = null; return gør("fjern_medlem", { p_email: b.dataset.e });
-    case "holdleder": return gør("saet_holdleder", { p_email: b.dataset.e, p_til: !!b.dataset.v });
+    case "adgang": return gør("saet_adgang", { p_email: b.dataset.e, p_hvad: b.dataset.k, p_til: b.getAttribute("aria-pressed") !== "true" });
     case "inviter": b.disabled = true; b.textContent = "Sender"; return inviter(b.dataset.e);
     case "logud": await api.logout(); location.reload(); break;
     case "skift": break;
@@ -400,12 +415,13 @@ document.addEventListener("submit", async e => {
     catch (err) { S.fejl = err.message; tegn(); }
   } else if (f.classList.contains("grantform")) {
     const mail = f.dataset.e;
-    await gør("gem_medlem", { p_email: mail, p_familie: Number(f.familie.value), p_navn: f.navn.value, p_admin: false });
+    await gør("gem_medlem", { p_email: mail, p_familie: f.familie.value ? Number(f.familie.value) : null, p_navn: f.navn.value, p_admin: false });
     if (!S.fejl) await inviter(mail);
   } else if (f.id === "nyt-medlem") {
     const mail = f.email.value.trim().toLowerCase(), send = f.inviter.checked;
     S.besked = "";
-    await gør("gem_medlem", { p_email: mail, p_familie: Number(f.familie.value), p_navn: f.navn.value, p_admin: f.admin.checked });
+    await gør("gem_medlem", { p_email: mail, p_familie: f.familie.value ? Number(f.familie.value) : null, p_navn: f.navn.value, p_admin: f.admin.checked,
+      p_koersel: f.koersel.checked, p_staevne: f.staevne.checked, p_holdleder: f.holdleder.checked && f.staevne.checked, p_camp: f.camp.checked });
     if (!S.fejl) { if (send) await inviter(mail); else { S.besked = `${mail} er tilføjet.`; await hentStatus(); } }
   }
 });
