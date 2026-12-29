@@ -57,7 +57,12 @@ function supabaseApi(c) {
       ]).then(r => r.map(ok)) : [[], [], []];
       const st = await this.hentStaevner();
       const camp = await this.hentCamp();
-      return { familier: f, medlemmer: m, aktiviteter: a, ture: t, deltagelse: d, beskeder: b, st, camp };
+      // Findes først efter opdatering 6. Fejl betyder bare tomme lister.
+      const [sp, nt] = await Promise.all([
+        sb.from("sponsor_posteringer").select("*").order("dato", { ascending: false }).order("id", { ascending: false }),
+        sb.from("notifikationer").select("*").order("oprettet", { ascending: false }).limit(30)]);
+      return { familier: f, medlemmer: m, aktiviteter: a, ture: t, deltagelse: d, beskeder: b, st, camp,
+        sponsor: sp.error ? [] : sp.data, notif: nt.error ? [] : nt.data };
     },
     async beskeder(aid) { return ok(await sb.from("beskeder").select("*").eq("aktivitet_id", aid).order("oprettet")); },
     async hentCamp() {
@@ -118,6 +123,8 @@ async function hent() {
   const m = S.mig || {}, alt = !!m.admin;
   S.adg = { koersel: alt || m.adgang_koersel !== false, staevne: alt || m.adgang_staevne !== false, camp: alt || !!m.adgang_camp || (m.adgang_camp === undefined && !!m.holdleder) };
   S.hl = !!(S.mig && (alt || (m.holdleder && S.adg.staevne)));
+  S.sponsor = d.sponsor || [];
+  S.notif = d.notif || [];
   S.synk = d.aktiviteter.reduce((m, x) => x.opdateret > m ? x.opdateret : m, "");
 }
 
@@ -314,7 +321,7 @@ async function inviter(email) {
 }
 
 function tegn() {
-  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", S.mig?.admin && "foraeldre"].filter(Boolean);
+  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.admin && "foraeldre"].filter(Boolean);
   let v = location.hash.slice(1) || tilladt[0] || "plan";
   if (!tilladt.includes(v)) v = tilladt[0] || "plan";
   document.querySelectorAll('#views a[data-v="plan"], #views a[data-v="ledige"], #views a[data-v="mine"]').forEach(a => { a.hidden = !S.adg.koersel; });
@@ -327,8 +334,11 @@ function tegn() {
   let html = S.fejl ? `<div class="state error" role="alert"><p>${esc(S.fejl)}</p></div>` : "";
   $("#staevne-link").hidden = !S.adg.staevne;
   $("#camp-link").hidden = !S.adg.camp;
+  $("#sponsor-link").hidden = !harSponsor();
+  if (S.visNotif) html += notifPanel();
   if (!tilladt.length) html += `<div class="state"><h2>Ingen adgang endnu</h2><p>Bed en admin om at give dig adgang under Forældre.</p></div>`;
   else if (v === "camp") html += campSide();
+  else if (v === "sponsor") html += sponsorSide();
   else if (v === "staevne") html += staevneSide();
   else if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
@@ -343,7 +353,8 @@ function tegn() {
 }
 
 function header() {
-  $("#mig").innerHTML = S.mig ? `<span>${esc(S.mig.navn)}${S.mig.familie_id ? `, ${esc(famNavn(S.mig.familie_id))}s familie` : ""}</span>${
+  const ul = (S.notif || []).filter(n => !n.laest).length;
+  $("#mig").innerHTML = S.mig ? `${S.mig.familie_id ? `<button type="button" class="linkbtn bell" data-a="notif" aria-expanded="${!!S.visNotif}">Notifikationer${ul ? ` <span class="badge">${ul}</span>` : ""}</button>` : ""}<span>${esc(S.mig.navn)}${S.mig.familie_id ? `, ${esc(famNavn(S.mig.familie_id))}s familie` : ""}</span>${
     api.demo ? api.skiftHtml(S.mig.email) : `<button type="button" class="linkbtn" data-a="logud">Log ud</button>`}` : "";
   $("#views").hidden = !S.mig;
   $("#fod").innerHTML = `<p>${api.demo ? "Demo med eksempeldata. Intet gemmes. " : ""}Tider og til- og frameldinger hentes fra Holdsport hvert kvarter mellem kl. 5 og 23.${S.synk ? ` Sidst hentet ${dato(new Date(S.synk))} kl. ${kl(new Date(S.synk))}.` : ""}</p>`;
@@ -856,6 +867,83 @@ document.addEventListener("submit", e => {
   if (f.id === "c-pakform") { e.preventDefault(); return cGør(() => T("insert", "camp_pakkeliste", { camp_id: campId(), tekst: f.tekst.value.trim(), sortering: S.camp.pakke.length })); }
 });
 
+// ── Notifikationer ──────────────────────────────────────────────────
+function notifPanel() {
+  const l = S.notif || [];
+  const kanSlaaTil = "Notification" in window && Notification.permission === "default";
+  const tid = x => { const d = new Date(x); return `${dato(d)} kl. ${kl(d)}`; };
+  return `<section class="notif" aria-label="Notifikationer"><h2>Notifikationer</h2>
+    ${l.length ? `<ul class="nlist">${l.map(n => `<li class="${n.laest ? "" : "ny"}"><p>${esc(n.tekst)}</p><p class="muted">${tid(n.oprettet)}</p></li>`).join("")}</ul>`
+      : `<p class="muted">Ingen notifikationer endnu. Du får besked her, når nogen tager en ledig eller udbudt tur.</p>`}
+    ${kanSlaaTil ? `<button type="button" class="btn" data-a="notif-tillad">Vis også på telefonen, mens appen er åben</button>` : ""}
+    <button type="button" class="linkbtn dark" data-a="notif">Luk</button></section>`;
+}
+const set = new Set();
+function nyeNotif() {
+  const nye = (S.notif || []).filter(n => !n.laest && !set.has(n.id));
+  const første = !nyeNotif.kørt; nyeNotif.kørt = true;
+  for (const n of S.notif || []) set.add(n.id);
+  if (første || !nye.length || !("Notification" in window) || Notification.permission !== "granted") return;
+  for (const n of nye.slice(0, 3)) { try { new Notification("Svømmekørsel", { body: n.tekst, icon: "ikoner/ikon-192.png", tag: "n" + n.id }); } catch (e) {} }
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  if (b.dataset.a === "notif") {
+    S.visNotif = !S.visNotif;
+    if (S.visNotif && S.notif.some(n => !n.laest)) { try { await api.rpc("laes_notifikationer", {}); } catch (x) {} }
+    else if (!S.visNotif) S.notif.forEach(n => { n.laest = true; });
+    header(); tegn();
+  }
+  if (b.dataset.a === "notif-tillad") { try { await Notification.requestPermission(); } catch (x) {} tegn(); }
+});
+
+// ── Sponsorkonto ────────────────────────────────────────────────────
+const SP = { fam: null, besked: "" };
+const harSponsor = () => !!(S.mig && (S.mig.admin || S.mig.familie_id));
+const kr = n => Number(n).toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " kr.";
+const saldo = fid => S.sponsor.filter(p => p.familie_id === fid).reduce((s, p) => s + Number(p.beloeb), 0);
+function sponsorSide() {
+  const admin = !!S.mig.admin;
+  const fid = admin ? (SP.fam ?? S.mig.familie_id ?? S.familier[0]?.id) : S.mig.familie_id;
+  const f = S.fam[fid];
+  const post = S.sponsor.filter(p => p.familie_id === fid);
+  const s = saldo(fid);
+  return `<section class="sponsor"><h2>Sponsorkonto</h2>
+    ${admin ? `<p class="intro">Du ser alle børn, fordi du er admin. Hver familie ser kun sit eget barn.</p>
+      <ul class="splist">${S.familier.map(x => `<li><button type="button" class="kidbtn" data-a="sp-fam" data-f="${x.id}" aria-pressed="${x.id === fid}">
+        <span>${esc(x.barn)}</span><b>${kr(saldo(x.id))}</b></button></li>`).join("")}</ul>` : ""}
+    ${f ? `<div class="spsaldo"><p>${esc(f.barn)} har stående</p><p class="big${s < 0 ? " neg" : ""}">${kr(s)}</p></div>
+    ${SP.besked ? `<p class="state" role="status">${esc(SP.besked)}</p>` : ""}
+    <h3>Bevægelser</h3>
+    ${post.length ? `<ul class="sprows">${post.map(p => `<li><span class="d">${dato(new Date(p.dato + "T12:00"))}</span><span class="t">${esc(p.tekst || "Uden tekst")}</span>
+      <b class="${Number(p.beloeb) < 0 ? "neg" : ""}">${Number(p.beloeb) > 0 ? "+" : ""}${kr(p.beloeb)}</b>
+      ${admin ? `<button type="button" class="linkbtn dark" data-a="sp-slet" data-id="${p.id}" aria-label="Slet ${esc(p.tekst)}">Slet</button>` : ""}</li>`).join("")}</ul>`
+      : `<p class="muted">Ingen bevægelser endnu.</p>`}
+    ${admin ? `<form class="memberform" id="sp-form" data-f="${fid}"><h4>Ny bevægelse for ${esc(f.barn)}</h4>
+      <label>Dato<input type="date" name="dato" id="sp-dato" value="${ymd(new Date())}" required></label>
+      <label>Beløb<input type="text" name="beloeb" id="sp-beloeb" inputmode="decimal" placeholder="Fx 500 eller -250" required></label>
+      <label class="wide">Tekst<input type="text" name="tekst" id="sp-tekst" placeholder="Fx Sponsor, Camp Tommerup"></label>
+      <p class="muted wide">Plus er penge ind på kontoen. Minus er penge brugt.</p>
+      <button type="submit" class="btn btn--primary">Tilføj</button></form>` : ""}`
+    : `<p class="muted">Der er intet barn knyttet til dit login.</p>`}</section>`;
+}
+async function spGør(fn, besked) {
+  try { SP.besked = ""; await fn(); SP.besked = besked || ""; await hent(); } catch (e) { SP.besked = e.message || "Noget gik galt"; }
+  tegn();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  if (b.dataset.a === "sp-fam") { SP.fam = +b.dataset.f; SP.besked = ""; tegn(); }
+  if (b.dataset.a === "sp-slet") spGør(() => api.tabel("delete", "sponsor_posteringer", null, { id: +b.dataset.id }), "Bevægelsen er slettet.");
+});
+document.addEventListener("submit", e => {
+  const f = e.target; if (f.id !== "sp-form") return;
+  e.preventDefault();
+  const beloeb = Number(f.beloeb.value.replace(/\s|kr\.?/gi, "").replace(/\./g, "").replace(",", "."));
+  if (!Number.isFinite(beloeb) || !beloeb) { SP.besked = "Skriv et beløb, fx 500 eller -250."; return tegn(); }
+  spGør(() => api.tabel("insert", "sponsor_posteringer", { familie_id: +f.dataset.f, dato: f.dato.value, beloeb, tekst: f.tekst.value.trim(), af: S.mig.navn }), "Bevægelsen er tilføjet.");
+});
+
 let ventende;
 async function start() {
   try {
@@ -863,13 +951,13 @@ async function start() {
     if (!S.email) return loginSide();
     await hent();
     if (!S.mig) return loginSide(`${esc(S.email)} er ikke tilføjet endnu. Bed en admin om at tilføje dig under Forældre.`);
-    header(); tegn();
+    header(); tegn(); nyeNotif();
     S.aaben.forEach(aabnTraad);
     if (!start.lytter) {
       start.lytter = true;
       api.lyt(() => { clearTimeout(ventende); ventende = setTimeout(async () => {
         if (document.activeElement?.matches("textarea, input")) return; // forstyr ikke mens man skriver
-        await hent(); tegn(); S.aaben.forEach(aabnTraad);
+        await hent(); header(); tegn(); nyeNotif(); S.aaben.forEach(aabnTraad);
       }, 400); });
     }
   } catch (e) {

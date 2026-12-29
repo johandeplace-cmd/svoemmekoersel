@@ -42,7 +42,7 @@ window.SVK_DEMO_API = () => {
     },
     saet_forsinkelse({ p_staevne, p_min }) { if (!hl()) fejl("Kun holdledere"); D.st.staevner.find(x => x.id === p_staevne).forsinkelse_min = Math.max(-60, Math.min(180, p_min)); },
     gem_loeb({ p_staevne, p_loeb }) {
-      if (!hl()) fejl("Kun holdledere");
+      if (t === "sponsor_posteringer" ? !D.medlemmer.find(m => m.email === mig)?.admin : !hl()) fejl(t === "sponsor_posteringer" ? "Kun admin" : "Kun holdledere");
       for (const x of p_loeb) {
         const nr = x.loeb_nr === "" ? null : +x.loeb_nr;
         let l = D.st.loeb.find(y => y.svoemmer_id === +x.svoemmer_id && y.loeb_nr === nr);
@@ -104,12 +104,12 @@ window.SVK_DEMO_API = () => {
     async login() {}, async logout() {},
     async inviter(email) { const m = D.medlemmer.find(x => x.email === email); if (m) m.inviteret = new Date().toISOString(); },
     async medlemStatus() { return kopi({ status: D.medlemmer.map(m => ({ email: m.email, inviteret: m.inviteret || null, mail_sendt: null, sidst_inde: m.sidst_inde || null })), anmodninger: [] }); },
-    async hent() { return kopi({ camp: campVisning(), st: D.st || { staevner: [], sv: [], loeb: [], tjek: [] }, familier: D.familier, medlemmer: D.medlemmer, aktiviteter: D.aktiviteter, ture: D.ture, deltagelse: D.deltagelse, beskeder: D.beskeder.map(b => ({ aktivitet_id: b.aktivitet_id })) }); },
+    async hent() { return kopi({ sponsor: (D.cp.sponsor_posteringer || []).filter(p => D.medlemmer.find(m => m.email === mig)?.admin || p.familie_id === D.medlemmer.find(m => m.email === mig)?.familie_id), notif: [], camp: campVisning(), st: D.st || { staevner: [], sv: [], loeb: [], tjek: [] }, familier: D.familier, medlemmer: D.medlemmer, aktiviteter: D.aktiviteter, ture: D.ture, deltagelse: D.deltagelse, beskeder: D.beskeder.map(b => ({ aktivitet_id: b.aktivitet_id })) }); },
     async beskeder(aid) { return kopi(D.beskeder.filter(b => b.aktivitet_id === aid)); },
     async skriv(aid, tekst, m) { D.beskeder.push({ id: næste++, aktivitet_id: aid, email: m.email, navn: m.navn, tekst, oprettet: new Date().toISOString() }); },
     async rpc(fn, args) { rpc[fn](args); },
     async tabel(op, t, data, match) {
-      if (!hl()) fejl("Kun holdledere");
+      if (t === "sponsor_posteringer" ? !D.medlemmer.find(m => m.email === mig)?.admin : !hl()) fejl(t === "sponsor_posteringer" ? "Kun admin" : "Kun holdledere");
       const T = D.cp[t] ||= [], hit = r => Object.entries(match || {}).every(([k, v]) => r[k] === v);
       if (op === "insert") for (const r of [].concat(data)) T.push({ id: næste++, oprettet: new Date().toISOString(), tid: new Date().toISOString(), ...r });
       else if (op === "update") T.filter(hit).forEach(r => Object.assign(r, data));

@@ -60,3 +60,10 @@ python -m http.server -d docs
 Én camp ad gangen, hentet fra Holdsport (aktivitet med "camp" eller "lejr" i navnet) eller oprettet i appen.
 Tælling af børn (afgang, bus, sengetid), program dag for dag, børneoplysninger (forælder, telefon, allergier,
 medicin, hensyn), værelsesfordeling og pakkeliste med tjek af hvert barns taske. Kun holdledere kan se data.
+
+## Sponsorkonto og notifikationer (opdatering 6)
+
+Kør `supabase/opdatering-6-sponsor-notifikationer.sql` i Supabase.
+
+- **Sponsor**: admin taster ind- og udbetalinger pr. barn. Hver familie ser kun sit eget barns saldo.
+- **Notifikationer**: når nogen tager en ledig eller udbudt tur, får de andre familier med kørselsadgang en notifikation i appen. Den familie, der udbød turen, får sin egen tekst.
