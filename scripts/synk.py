@@ -219,9 +219,15 @@ def synk_staevner(staevner):
 def synk_camps(camps):
     # Camps og deres børn (oplysninger, værelser osv. som holdlederne har skrevet, røres ikke).
     for r, brugere in camps:
+        # En camp, som holdlederne har oprettet selv samme dag, kobles til Holdsport-aktiviteten i stedet for at lave en ny.
+        dag = r["start"][:10]
+        egen = db("GET", f"camps?select=id&aktivitet_id=is.null&start=gte.{dag}T00:00:00&start=lte.{dag}T23:59:59&limit=1")
+        if egen:
+            db("PATCH", f"camps?id=eq.{egen[0]['id']}", {"aktivitet_id": r["id"]}, "return=minimal")
         c = db("POST", "camps?on_conflict=aktivitet_id",
                [{"aktivitet_id": r["id"], "navn": r["navn"], "start": r["start"], "slut": r["slut"],
-                 "sted": r["sted"], "info": r["kommentar"], "opdateret": r["opdateret"]}],
+                 "opdateret": r["opdateret"]} if not egen else
+                {"aktivitet_id": r["id"], "start": r["start"], "slut": r["slut"], "opdateret": r["opdateret"]}],
                "resolution=merge-duplicates,return=representation")[0]
         børn = {}
         for u in brugere:
