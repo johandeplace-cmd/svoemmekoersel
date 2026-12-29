@@ -67,3 +67,13 @@ Kør `supabase/opdatering-6-sponsor-notifikationer.sql` i Supabase.
 
 - **Sponsor**: admin taster ind- og udbetalinger pr. barn. Hver familie ser kun sit eget barns saldo.
 - **Notifikationer**: når nogen tager en ledig eller udbudt tur, får de andre familier med kørselsadgang en notifikation i appen. Den familie, der udbød turen, får sin egen tekst.
+
+## Push-beskeder (opdatering 7)
+
+1. Kør `supabase/opdatering-7-push.sql` i Supabase.
+2. Supabase → Edge Functions → Deploy a new function → Via editor. Navn: `push`. Indsæt `supabase/functions/push/index.ts` og tryk Deploy. Slå "Verify JWT" fra under funktionens indstillinger.
+3. Supabase → Authentication → Emails → Magic Link: tilføj `{{ .Token }}` i mailen, så forældrene kan logge ind med en kode i appen på hjemmeskærmen.
+
+Hver forælder slår push til under Indstillinger og vælger, hvilke beskeder de vil have. På iPhone skal appen være lagt på hjemmeskærmen (iOS 16.4 eller nyere). Nøglerne til push laves automatisk første gang og ligger kun i databasen.
+
+Når appen ændres: opdater `VERSION` i `docs/app.js` og `docs/version.json` til samme værdi. Så får alle en "Opdater nu"-knap.

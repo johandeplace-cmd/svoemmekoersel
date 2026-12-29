@@ -6,6 +6,9 @@
 <meta name="description" content="Fælles kørsel til svømning: hvem kører, hvem skal med, og hvornår børnene skal stå klar.">
 <meta name="theme-color" content="#1c1a18">
 <meta name="apple-mobile-web-app-title" content="Svømmekørsel">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="apple-touch-icon" href="ikoner/ikon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="ikoner/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="ikoner/ikon-192.png">
@@ -15,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,900&family=Archivo:wght@400;600&family=Archivo+Narrow:wght@600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=202612291530">
+<link rel="stylesheet" href="app.css?v=202612291700">
 </head>
 <body>
 <header class="bar">
@@ -25,6 +28,8 @@
   </div>
 </header>
 
+<div id="opdatering" class="container" hidden></div>
+
 <nav class="views container" id="views" aria-label="Visninger" hidden>
   <a href="#plan" data-v="plan">Plan</a>
   <a href="#ledige" data-v="ledige">Ledige ture <span id="ledige-antal"></span></a>
@@ -33,6 +38,7 @@
   <a href="#camp" data-v="camp" id="camp-link" hidden>Camp</a>
   <a href="#sponsor" data-v="sponsor" id="sponsor-link" hidden>Sponsor</a>
   <a href="#foraeldre" data-v="foraeldre" id="admin-link" hidden>Forældre</a>
+  <a href="#indstillinger" data-v="indstillinger">Indstillinger</a>
 </nav>
 
 <main class="container" id="app" aria-live="polite">
@@ -48,9 +54,9 @@
 
 <footer class="container" id="fod"></footer>
 
-<script src="config.js?v=202612291530"></script>
+<script src="config.js?v=202612291700"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
-<script src="demo.js?v=202612291530"></script>
-<script src="app.js?v=202612291530"></script>
+<script src="demo.js?v=202612291700"></script>
+<script src="app.js?v=202612291700"></script>
 </body>
 </html>

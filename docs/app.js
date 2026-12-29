@@ -26,6 +26,7 @@ function supabaseApi(c) {
       const { data } = await sb.auth.getSession();
       return data.session?.user?.email?.toLowerCase() || null;
     },
+    async verify(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: "email" })); },
     async login(email) {
       ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
     },
@@ -321,7 +322,7 @@ async function inviter(email) {
 }
 
 function tegn() {
-  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.admin && "foraeldre"].filter(Boolean);
+  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
   let v = location.hash.slice(1) || tilladt[0] || "plan";
   if (!tilladt.includes(v)) v = tilladt[0] || "plan";
   document.querySelectorAll('#views a[data-v="plan"], #views a[data-v="ledige"], #views a[data-v="mine"]').forEach(a => { a.hidden = !S.adg.koersel; });
@@ -336,9 +337,10 @@ function tegn() {
   $("#camp-link").hidden = !S.adg.camp;
   $("#sponsor-link").hidden = !harSponsor();
   if (S.visNotif) html += notifPanel();
-  if (!tilladt.length) html += `<div class="state"><h2>Ingen adgang endnu</h2><p>Bed en admin om at give dig adgang under Forældre.</p></div>`;
+  if (tilladt.length <= 1 && v !== "indstillinger") html += `<div class="state"><h2>Ingen adgang endnu</h2><p>Bed en admin om at give dig adgang under Forældre.</p></div>`;
   else if (v === "camp") html += campSide();
   else if (v === "sponsor") html += sponsorSide();
+  else if (v === "indstillinger") html += indstillinger();
   else if (v === "staevne") html += staevneSide();
   else if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
@@ -346,7 +348,7 @@ function tegn() {
   else if (v === "mine") html += liste(kommende.filter(a => S.aaben.has(a.id) || (S.ture[a.id] || []).some(erMin)), ["Ingen ture", "Din familie har ingen ture i den kommende periode."]);
   else {
     const n = kommende.find(a => !a.aflyst && (S.ture[a.id] || []).some(erMin)) || kommende.find(a => !a.aflyst);
-    html += (n ? plakat(n) : "") + liste(kommende, ["Ingen aktiviteter", "Der er ingen aktiviteter fra Holdsport i den kommende periode. Listen opdateres hvert kvarter."]);
+    html += (n ? plakat(n) : "") + `<p class="note holdsport-note"><b>Bemærk:</b> Til- og frameldinger kommer fra Holdsport, men det går kun den vej. Melder du dit barn fra her i appen, bliver det ikke sendt til Holdsport. Meld derfor også fra i Holdsport, så trænerne ved det.</p>` + liste(kommende, ["Ingen aktiviteter", "Der er ingen aktiviteter fra Holdsport i den kommende periode. Listen opdateres hvert kvarter."]);
   }
   $("#app").innerHTML = html;
   $("#app").setAttribute("aria-busy", "false");
@@ -367,7 +369,7 @@ function loginSide(besked) {
     ${besked ? `<p class="state" role="status">${besked}</p>` : ""}
     <form id="login"><label for="login-mail">Din mail</label>
       <input id="login-mail" name="email" type="email" inputmode="email" autocomplete="email" required>
-      <button type="submit" class="btn btn--primary">Send login-link</button></form></section>`;
+      <button type="submit" class="btn btn--primary">Send login-kode</button></form></section>`;
 }
 
 // ── Handlinger ────────────────────────────────────────────────────────
@@ -414,7 +416,7 @@ document.addEventListener("submit", async e => {
   const f = e.target; e.preventDefault();
   if (f.id === "login") {
     const mail = f.email.value.trim().toLowerCase();
-    try { await api.login(mail); loginSide(`Tjek din mail (${esc(mail)}) og tryk på linket. Du kan lukke denne side.`); }
+    try { await api.login(mail); kodeSide(mail); }
     catch (err) { loginSide(`Linket kunne ikke sendes: ${esc(err.message)}`); }
   } else if (f.classList.contains("noteform")) {
     const t = Number(f.dataset.t);
@@ -451,7 +453,7 @@ const ST = { valgt: null, imp: null, ret: null, besked: "" };
 try { ST.valgt = Number(localStorage.getItem("staevne")) || null; } catch (e) {}
 
 function aktuelStaevne() {
-  const l = S.st.staevner;
+  const l = S.st?.staevner || [];
   if (!l.length) return null;
   return l.find(x => x.id === ST.valgt) || l.find(x => !x.start || new Date(x.start) > Date.now() - 864e5) || l.at(-1);
 }
@@ -870,21 +872,12 @@ document.addEventListener("submit", e => {
 // ── Notifikationer ──────────────────────────────────────────────────
 function notifPanel() {
   const l = S.notif || [];
-  const kanSlaaTil = "Notification" in window && Notification.permission === "default";
   const tid = x => { const d = new Date(x); return `${dato(d)} kl. ${kl(d)}`; };
   return `<section class="notif" aria-label="Notifikationer"><h2>Notifikationer</h2>
     ${l.length ? `<ul class="nlist">${l.map(n => `<li class="${n.laest ? "" : "ny"}"><p>${esc(n.tekst)}</p><p class="muted">${tid(n.oprettet)}</p></li>`).join("")}</ul>`
       : `<p class="muted">Ingen notifikationer endnu. Du får besked her, når nogen tager en ledig eller udbudt tur.</p>`}
-    ${kanSlaaTil ? `<button type="button" class="btn" data-a="notif-tillad">Vis også på telefonen, mens appen er åben</button>` : ""}
+    <p class="muted">Vil du have beskederne på telefonen, når appen er lukket? Slå push-beskeder til under <a href="#indstillinger" data-a="notif">Indstillinger</a>.</p>
     <button type="button" class="linkbtn dark" data-a="notif">Luk</button></section>`;
-}
-const set = new Set();
-function nyeNotif() {
-  const nye = (S.notif || []).filter(n => !n.laest && !set.has(n.id));
-  const første = !nyeNotif.kørt; nyeNotif.kørt = true;
-  for (const n of S.notif || []) set.add(n.id);
-  if (første || !nye.length || !("Notification" in window) || Notification.permission !== "granted") return;
-  for (const n of nye.slice(0, 3)) { try { new Notification("Svømmekørsel", { body: n.tekst, icon: "ikoner/ikon-192.png", tag: "n" + n.id }); } catch (e) {} }
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
@@ -894,7 +887,6 @@ document.addEventListener("click", async e => {
     else if (!S.visNotif) S.notif.forEach(n => { n.laest = true; });
     header(); tegn();
   }
-  if (b.dataset.a === "notif-tillad") { try { await Notification.requestPermission(); } catch (x) {} tegn(); }
 });
 
 // ── Sponsorkonto ────────────────────────────────────────────────────
@@ -944,6 +936,169 @@ document.addEventListener("submit", e => {
   spGør(() => api.tabel("insert", "sponsor_posteringer", { familie_id: +f.dataset.f, dato: f.dato.value, beloeb, tekst: f.tekst.value.trim(), af: S.mig.navn }), "Bevægelsen er tilføjet.");
 });
 
+// ── Login med kode (virker også i appen på hjemmeskærmen) ───────────
+function kodeSide(mail, fejl) {
+  $("#app").innerHTML = `<section class="login"><h1>Tjek din mail</h1>
+    <p class="lead">Vi har sendt en mail til ${esc(mail)}. Skriv koden fra mailen her. Du kan også trykke på linket i mailen.</p>
+    ${fejl ? `<p class="state error" role="alert">${esc(fejl)}</p>` : ""}
+    <form id="kode" data-mail="${esc(mail)}"><label for="kode-felt">Kode fra mailen</label>
+      <input id="kode-felt" name="kode" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
+      <button type="submit" class="btn btn--primary">Log ind</button></form>
+    <button type="button" class="linkbtn dark" data-a="ny-kode">Brug en anden mail eller send en ny kode</button></section>`;
+  $("#kode-felt").focus();
+}
+document.addEventListener("submit", async e => {
+  const f = e.target; if (f.id !== "kode") return;
+  e.preventDefault();
+  const mail = f.dataset.mail;
+  try { await api.verify(mail, f.kode.value.replace(/\D/g, "")); start(); }
+  catch (err) { kodeSide(mail, /expired|invalid/i.test(err.message) ? "Koden er forkert eller udløbet. Prøv igen, eller send en ny kode." : err.message); }
+});
+document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
+
+// ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
+const VERSION = "202612291700";
+const PUSH_TYPER = [
+  ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
+  ["tur_ledig", "Når en tur bliver ledig"],
+  ["besked", "Nye beskeder i trådene"],
+  ["frameldt", "Når et barn melder fra til en tur, I kører"],
+];
+const ER_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const ER_ANDROID = /android/i.test(navigator.userAgent);
+const INSTALLERET = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const PU = { sub: undefined, travl: false, besked: "" };
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; if (location.hash === "#indstillinger") tegn(); });
+window.addEventListener("appinstalled", () => { installPrompt = null; if (location.hash === "#indstillinger") tegn(); });
+
+const kanPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+async function pushStatus() {
+  if (!kanPush() || api.demo) { PU.sub = null; return; }
+  try {
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, n) => setTimeout(() => n(new Error("timeout")), 8000))]);
+    PU.sub = await reg.pushManager.getSubscription();
+  } catch { PU.sub = null; }
+  if (location.hash === "#indstillinger") tegn();
+}
+const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+const enhed = () => ER_IOS ? "iPhone" : ER_ANDROID ? "Android" : "Computer";
+
+async function slaaPushTil() {
+  PU.travl = true; PU.besked = ""; tegn();
+  try {
+    const svar = await Notification.requestPermission();
+    if (svar !== "granted") throw new Error("Du sagde nej til beskeder. Du kan slå det til igen i telefonens indstillinger.");
+    const { publicKey } = await fetch(`${C.supabaseUrl}/functions/v1/push`).then(r => { if (!r.ok) throw new Error("Push er ikke sat op i Supabase endnu."); return r.json(); });
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+    const j = sub.toJSON();
+    await api.rpc("gem_push", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_enhed: enhed() });
+    PU.sub = sub; PU.besked = "Push-beskeder er slået til på denne telefon.";
+  } catch (e) { PU.besked = e.message || "Push kunne ikke slås til."; }
+  PU.travl = false; tegn();
+}
+async function slaaPushFra() {
+  PU.travl = true; tegn();
+  try { const ep = PU.sub?.endpoint; await PU.sub?.unsubscribe(); if (ep) await api.rpc("slet_push", { p_endpoint: ep }); PU.sub = null; PU.besked = "Push-beskeder er slået fra på denne telefon."; }
+  catch (e) { PU.besked = e.message; }
+  PU.travl = false; tegn();
+}
+
+function installVejledning() {
+  const ios = `<details${ER_IOS ? " open" : ""}><summary>iPhone og iPad</summary><ol class="steps">
+      <li>Åbn siden i <b>Safari</b>.</li>
+      <li>Tryk på <b>Del-knappen</b> (firkanten med en pil op) nederst på skærmen.</li>
+      <li>Rul ned og vælg <b>Føj til hjemmeskærm</b>.</li>
+      <li>Tryk <b>Tilføj</b>.</li>
+      <li>Åbn Svømmekørsel fra ikonet, og log ind med koden fra mailen.</li></ol></details>`;
+  const android = `<details${ER_ANDROID ? " open" : ""}><summary>Android</summary><ol class="steps">
+      <li>Åbn siden i <b>Chrome</b>.</li>
+      <li>Tryk på <b>de tre prikker</b> øverst til højre.</li>
+      <li>Vælg <b>Installer app</b> eller <b>Føj til startskærm</b>.</li>
+      <li>Tryk <b>Installer</b>, og åbn Svømmekørsel fra ikonet.</li></ol></details>`;
+  return ER_ANDROID ? android + ios : ios + android;
+}
+
+function indstillinger() {
+  const inst = INSTALLERET(), koersel = S.adg.koersel && S.mig?.familie_id;
+  const valgt = S.mig?.push_typer ?? PUSH_TYPER.map(x => x[0]);
+  let push;
+  if (api.demo) push = `<p class="muted">Push kan ikke prøves i demoen.</p>`;
+  else if (ER_IOS && !inst) push = `<p>På iPhone virker push-beskeder kun, når appen er lagt på hjemmeskærmen og åbnet derfra. Følg vejledningen ovenfor, og kom tilbage hertil i appen.</p>`;
+  else if (!kanPush()) push = `<p>Denne browser kan ikke modtage push-beskeder. Brug Chrome på Android eller appen på hjemmeskærmen på iPhone.</p>`;
+  else if (Notification.permission === "denied") push = `<p>Beskeder er blokeret for Svømmekørsel. Slå dem til i telefonens indstillinger under Notifikationer, og kom tilbage hertil.</p>`;
+  else if (PU.sub === undefined) push = `<p class="muted">Tjekker …</p>`;
+  else push = PU.sub
+    ? `<p class="ok">Push-beskeder er slået til på denne telefon.</p><button type="button" class="btn" data-a="push-fra"${PU.travl ? " disabled" : ""}>Slå push-beskeder fra</button>`
+    : `<p>Push-beskeder er slået fra på denne telefon.</p><button type="button" class="btn btn--primary" data-a="push-til"${PU.travl ? " disabled" : ""}>Slå push-beskeder til</button>`;
+  return `<section class="settings"><h2>Indstillinger</h2>
+    <section><h3>Læg appen på hjemmeskærmen</h3>
+      ${inst ? `<p class="ok">Appen er lagt på din hjemmeskærm.</p>` : `
+        ${installPrompt ? `<button type="button" class="btn btn--primary" data-a="installer">Installer appen</button>` : ""}
+        ${installVejledning()}
+        <p class="note">Har du lagt appen på hjemmeskærmen før den 29. december 2026? Så slet det gamle ikon og læg appen på igen. Ellers kan den ikke få push-beskeder.</p>`}
+    </section>
+    ${koersel ? `<section><h3>Push-beskeder</h3>
+      ${PU.besked ? `<p class="state" role="status">${esc(PU.besked)}</p>` : ""}
+      ${push}
+      <fieldset class="accfs pushvalg"><legend>Hvilke beskeder vil du have?</legend>
+        ${PUSH_TYPER.map(([k, t]) => `<label class="chkline"><input type="checkbox" data-a="push-type" value="${k}"${valgt.includes(k) ? " checked" : ""}> ${t}</label>`).join("")}
+        <p class="muted">Valget gælder alle dine telefoner. Beskederne står også under Notifikationer øverst i appen.</p></fieldset>
+    </section>` : ""}
+    <section><h3>Opdatering</h3>
+      <p class="muted">Version ${VERSION.slice(6, 8)}.${VERSION.slice(4, 6)}.${VERSION.slice(0, 4)} kl. ${VERSION.slice(8, 10)}.${VERSION.slice(10, 12)}</p>
+      <button type="button" class="btn" data-a="tjek-opdatering">Søg efter opdatering</button>
+    </section></section>`;
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  switch (b.dataset.a) {
+    case "push-til": return slaaPushTil();
+    case "push-fra": return slaaPushFra();
+    case "installer": if (installPrompt) { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; tegn(); } return;
+    case "tjek-opdatering": { const ny = await tjekVersion(); if (!ny) b.textContent = "Du har den nyeste version"; return; }
+    case "opdater-nu": return opdaterNu();
+    case "luk-info": try { localStorage.setItem("info-push-1", "1"); } catch {} return visOpdatering();
+  }
+});
+document.addEventListener("change", async e => {
+  const t = e.target; if (t.dataset.a !== "push-type") return;
+  const typer = [...document.querySelectorAll('[data-a="push-type"]:checked')].map(x => x.value);
+  try { await api.rpc("saet_push_typer", { p_typer: typer }); if (S.mig) S.mig.push_typer = typer; }
+  catch (err) { PU.besked = err.message; tegn(); }
+});
+
+// ── Ny version af appen ─────────────────────────────────────────────
+let nyVersion = false;
+async function tjekVersion() {
+  try {
+    const { v } = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" }).then(r => r.json());
+    nyVersion = !!v && v > VERSION;
+  } catch {}
+  visOpdatering();
+  return nyVersion;
+}
+async function opdaterNu() {
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
+  location.reload();
+}
+function visOpdatering() {
+  const el = $("#opdatering"); if (!el) return;
+  let info = false; try { info = !localStorage.getItem("info-push-1"); } catch {}
+  if (nyVersion) {
+    el.innerHTML = `<div class="update" role="status"><p><b>Der er kommet en ny version af appen.</b></p><button type="button" class="btn btn--primary" data-a="opdater-nu">Opdater nu</button></div>`;
+  } else if (info && S.mig && !INSTALLERET() && !api.demo) {
+    el.innerHTML = `<div class="update" role="status"><p><b>Nyt: push-beskeder.</b> Læg appen på hjemmeskærmen for at få dem. Har du lagt den der før, så slet det gamle ikon og læg appen på igen.</p>
+      <a class="btn btn--primary" href="#indstillinger" data-a="luk-info">Vis mig hvordan</a> <button type="button" class="linkbtn dark" data-a="luk-info">Luk</button></div>`;
+  } else { el.innerHTML = ""; el.hidden = true; return; }
+  el.hidden = false;
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+setInterval(tjekVersion, 10 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") tjekVersion(); });
+
 let ventende;
 async function start() {
   try {
@@ -951,13 +1106,13 @@ async function start() {
     if (!S.email) return loginSide();
     await hent();
     if (!S.mig) return loginSide(`${esc(S.email)} er ikke tilføjet endnu. Bed en admin om at tilføje dig under Forældre.`);
-    header(); tegn(); nyeNotif();
+    header(); tegn(); pushStatus(); tjekVersion();
     S.aaben.forEach(aabnTraad);
     if (!start.lytter) {
       start.lytter = true;
       api.lyt(() => { clearTimeout(ventende); ventende = setTimeout(async () => {
         if (document.activeElement?.matches("textarea, input")) return; // forstyr ikke mens man skriver
-        await hent(); header(); tegn(); nyeNotif(); S.aaben.forEach(aabnTraad);
+        await hent(); header(); tegn(); S.aaben.forEach(aabnTraad);
       }, 400); });
     }
   } catch (e) {
