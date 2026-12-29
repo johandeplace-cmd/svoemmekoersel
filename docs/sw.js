@@ -1,3 +1,4 @@
+// Version 202612292130
 // Service worker: viser push-beskeder og åbner appen, når man trykker på dem.
 // Den gemmer ikke noget offline, så appen altid er den nyeste version.
 self.addEventListener("install", () => self.skipWaiting());
