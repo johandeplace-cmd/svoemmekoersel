@@ -957,7 +957,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202612291700";
+const VERSION = "202612292115";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],

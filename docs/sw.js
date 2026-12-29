@@ -7,7 +7,7 @@ self.addEventListener("push", e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || "Svømmekørsel", {
-    body: d.body || "", tag: d.tag, icon: "ikoner/ikon-192.png", badge: "ikoner/ikon-192.png", data: { url: d.url || "#plan" },
+    body: d.body || "", tag: d.tag, icon: "ikoner/ikon-192.png", badge: "ikoner/badge-96.png", data: { url: d.url || "#plan" },
   }));
 });
 
