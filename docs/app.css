@@ -359,3 +359,7 @@ select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .svgrid img { aspect-ratio: 1; }
 .svgrid p { margin: var(--space-2xs) 0 0; }
 .noimg { aspect-ratio: 1; display: grid; place-items: center; background: var(--color-paper-2); font: 600 var(--text-sm) var(--font-body); }
+.bevisfoto { width: 160px; height: 160px; object-fit: cover; border: 2px solid var(--color-ink); }
+.sprow { flex-wrap: wrap; }
+.sprow .row { margin-left: auto; }
+.svbox h3 .tag { margin-left: var(--space-2xs); }

@@ -1,0 +1,38 @@
+/* Sponsorbevis: stående A4, samme opsætning som klubbens diplom fra sponsorstævnet. */
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #dfe6ea; color: #111; font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.bar { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; justify-content: center; padding: 18px 16px 6px; }
+.pbtn { min-height: 48px; padding: 0 24px; border: 0; border-radius: 4px; background: #0a5d8f; color: #fff; font: 600 1rem/1 inherit; font-family: inherit; cursor: pointer; }
+.pbtn:focus-visible { outline: 3px solid #111; outline-offset: 3px; }
+.hint { margin: 0; max-width: 46ch; text-align: center; font-size: .9rem; color: #3b4850; }
+main { padding: 12px 12px 40px; display: grid; place-items: center; }
+.msg { max-width: 36ch; text-align: center; padding: 48px 16px; }
+
+.cert { position: relative; width: min(100%, 210mm); aspect-ratio: 210 / 297; background: #fff; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.18); container-type: inline-size; }
+.frame { position: absolute; inset: 1.6%; border: 1px solid #1a9ad6; z-index: 3; pointer-events: none; }
+.splash-v { position: absolute; left: 1.6%; top: 1.6%; width: 53%; height: 92%; object-fit: fill; z-index: 0; }
+.splash-h { position: absolute; right: 1.6%; bottom: 7.5%; width: 47%; height: 22%; object-fit: fill; z-index: 0; }
+.foto { position: absolute; left: 2.2%; bottom: 8.4%; width: 44%; max-height: 42%; object-fit: contain; object-position: left bottom; z-index: 2; }
+
+.tekst { position: absolute; z-index: 1; left: 50%; right: 3.5%; top: 11%; bottom: 31%; display: flex; flex-direction: column; align-items: center; text-align: center; justify-content: space-between; }
+.titel { margin: 0; font-size: 5.6cqw; line-height: 1; font-weight: 400; white-space: nowrap; }
+.sponsor { margin: 2.5cqw 0 0; font-size: 7.6cqw; line-height: 1.02; font-weight: 400; overflow-wrap: anywhere; }
+.sponsor.lang { font-size: 5.8cqw; }
+.sponsor.meget-lang { font-size: 4.6cqw; }
+.stoetter { margin: 2.6cqw 0 0; font-size: 3.9cqw; line-height: 1.25; }
+.stoetter b { font-weight: 600; }
+.info { margin: 1.4cqw 0 0; font-size: 2.9cqw; line-height: 1.35; color: #222; }
+.om { margin: 2.4cqw 0 0; font-size: 2.35cqw; line-height: 1.38; color: #333; font-style: italic; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.tal { margin: 2cqw 0 0; }
+.tal .stor { display: block; font-size: 10cqw; line-height: 1; }
+.tal .enhed { display: block; font-size: 3.9cqw; line-height: 1.15; }
+.tak { position: absolute; z-index: 2; right: 4%; bottom: 3.2%; margin: 0; font-size: 2.7cqw; color: #0a5d8f; font-weight: 600; }
+
+@media (max-width: 560px) { .hint { font-size: .85rem; } }
+@page { size: A4 portrait; margin: 0; }
+@media print {
+  html, body { background: none; }
+  .noprint { display: none !important; }
+  main { padding: 0; display: block; }
+  .cert { width: 210mm; height: 297mm; aspect-ratio: auto; box-shadow: none; break-inside: avoid; }
+}

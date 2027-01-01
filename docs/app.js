@@ -35,8 +35,9 @@ function supabaseApi(c) {
       return { side: side.data, maal, resultater, opslag, beviser, sponsorer };
     },
     async upload(fid, blob) {
-      const sti = `${fid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-      ok(await sb.storage.from("sponsor").upload(sti, blob, { contentType: "image/jpeg" }));
+      const png = blob.type === "image/png";
+      const sti = `${fid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${png ? "png" : "jpg"}`;
+      ok(await sb.storage.from("sponsor").upload(sti, blob, { contentType: png ? "image/png" : "image/jpeg" }));
       return sb.storage.from("sponsor").getPublicUrl(sti).data.publicUrl;
     },
     async verify(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: "email" })); },
@@ -972,7 +973,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701011500";
+const VERSION = "202701012300";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
@@ -1119,6 +1120,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Sponsorer og beviser/medaljer er kun synlige for familien selv.
 const SV = { data: null, henter: false, besked: "", fejl: "" };
 const BEVIS_TYPER = { medalje: "Medalje", staevnebevis: "Stævnebevis", sponsorbevis: "Sponsorbevis", diplom: "Diplom", andet: "Andet" };
+const bevisLink = t => new URL(`bevis.html?b=${t}`, location.href.split("#")[0]).href;
 const svLink = () => SV.data?.side ? new URL(`side.html?l=${SV.data.side.token}`, location.href.split("#")[0]).href : "";
 async function hentSv() {
   if (SV.henter) return; SV.henter = true;
@@ -1186,15 +1188,29 @@ function sponsorvisning() {
         <button type="submit" class="btn btn--primary">Gem bevis</button></form>
     </section>
 
+    <form class="memberform svbox" id="sv-bevisinfo"><h3 class="wide">Til sponsorbeviset <span class="tag">Kun på beviset</span></h3>
+      <p class="muted wide">Det her står på det bevis, hver sponsor kan udskrive. Alder beregnes ud fra fødselsdatoen, og selve datoen vises ikke.</p>
+      ${s.bevis_billede ? `<img class="wide bevisfoto" src="${esc(s.bevis_billede)}" alt="Billede til beviset">` : ""}
+      <label>Fulde navn<input name="fulde_navn" value="${esc(s.fulde_navn || "")}" placeholder="Fx ${barn} Hansen"></label>
+      <label>Fødselsdato<input type="date" name="foedselsdato" value="${esc(s.foedselsdato || "")}"></label>
+      <label>Klub<input name="klub" value="${esc(s.klub || "")}" placeholder="Fx Vestbrøndby Svømmeklub"></label>
+      <label>Yndlingsdisciplin<input name="yndlingsdisciplin" value="${esc(s.yndlingsdisciplin || "")}" placeholder="Fx 50 m fri"></label>
+      <label class="wide">Om ${barn}, og hvorfor ${barn} er glad for at svømme<textarea name="bevis_tekst" rows="4" placeholder="Fx ${barn} har svømmet siden 5-årsalderen og elsker fællesskabet på holdet …">${esc(s.bevis_tekst || "")}</textarea></label>
+      <label class="wide">${s.bevis_billede ? "Skift billede" : "Billede af " + barn}<input type="file" name="billede" accept="image/*"></label>
+      <button type="submit" class="btn btn--primary">Gem</button></form>
+
     <section class="svbox privat"><h3>Sponsorer <span class="tag">Kun jer</span></h3>
-      ${d.sponsorer.length ? `<ul class="svlist">${d.sponsorer.map(x => `<li><span><b>${esc(x.navn)}</b>${x.beloeb != null ? ` · ${kr(x.beloeb)}` : ""}${x.kontakt || x.note ? `<br><span class="muted">${esc([x.kontakt, x.note].filter(Boolean).join(" · "))}</span>` : ""}</span>${slet("sponsorer", x.id, x.navn)}</li>`).join("")}</ul>
+      ${d.sponsorer.length ? `<ul class="svlist">${d.sponsorer.map(x => { const aar = Math.max(1, new Date().getFullYear() - (x.siden_aar || new Date().getFullYear()) + 1); return `<li class="sprow"><span><b>${esc(x.navn)}</b>${x.beloeb != null ? ` · ${kr(x.beloeb)}` : ""}<br><span class="muted">${aar === 1 ? "Ny sponsor i år" : `Fast støtte i ${aar} år (siden ${x.siden_aar})`}${x.kontakt || x.note ? " · " + esc([x.kontakt, x.note].filter(Boolean).join(" · ")) : ""}</span></span>
+        <span class="row">${x.token ? `<a class="btn" href="${bevisLink(x.token)}" target="_blank" rel="noopener">Sponsorbevis</a><button type="button" class="linkbtn dark" data-a="sv-del-bevis" data-t="${x.token}" data-n="${esc(x.navn)}">Send link</button>` : ""}${slet("sponsorer", x.id, x.navn)}</span></li>`; }).join("")}</ul>
         <p class="muted">I alt ${kr(d.sponsorer.reduce((a, x) => a + Number(x.beloeb || 0), 0))} fra ${d.sponsorer.length} sponsor${d.sponsorer.length === 1 ? "" : "er"}.</p>` : `<p class="muted">Ingen sponsorer endnu.</p>`}
       <form class="memberform" id="sv-sponsor">
         <label>Navn<input name="navn" placeholder="Fx Bager Hansen" required></label>
         <label>Beløb<input name="beloeb" inputmode="decimal" placeholder="Fx 500"></label>
         <label>Kontakt<input name="kontakt" placeholder="Telefon eller mail"></label>
         <label>Note<input name="note" placeholder="Fx betalt, tak sendt"></label>
+        <label>Sponsor siden (år)<input name="siden_aar" type="number" inputmode="numeric" min="2000" max="${new Date().getFullYear()}" value="${new Date().getFullYear()}"></label>
         <button type="submit" class="btn btn--primary">Tilføj sponsor</button></form>
+      <p class="muted">Hver sponsor har sit eget link til et sponsorbevis, som de kan udskrive. Beviset viser aldrig beløb eller andre sponsorer.</p>
     </section></section>`;
 }
 
@@ -1202,10 +1218,12 @@ function sponsorvisning() {
 async function lilleBillede(fil) {
   const img = await createImageBitmap(fil).catch(() => null);
   if (!img) throw new Error("Billedet kunne ikke læses. Prøv et JPG eller PNG.");
-  const maks = 1600, k = Math.min(1, maks / Math.max(img.width, img.height));
+  const maks = fil.type === "image/png" ? 1200 : 1600, k = Math.min(1, maks / Math.max(img.width, img.height));
   const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+  // PNG beholdes som PNG, så et udklippet billede bevarer sin gennemsigtige baggrund.
+  const png = fil.type === "image/png";
+  return new Promise(r => c.toBlob(r, png ? "image/png" : "image/jpeg", png ? undefined : 0.85));
 }
 async function svGør(fn, besked) {
   SV.besked = "Gemmer …"; tegn();
@@ -1230,7 +1248,15 @@ document.addEventListener("submit", e => {
   if (id === "sv-sponsor") {
     const b = v("beloeb") ? Number(v("beloeb").replace(/\s|kr\.?/gi, "").replace(/\./g, "").replace(",", ".")) : null;
     if (b !== null && !Number.isFinite(b)) { SV.besked = "Beløbet skal være et tal, fx 500."; return tegn(); }
-    svGør(() => api.tabel("insert", "sponsorer", { familie_id: fid(), navn: v("navn"), beloeb: b, kontakt: v("kontakt"), note: v("note") }), "Sponsoren er tilføjet.");
+    const siden = parseInt(v("siden_aar"), 10) || new Date().getFullYear();
+    svGør(() => api.tabel("insert", "sponsorer", { familie_id: fid(), navn: v("navn"), beloeb: b, kontakt: v("kontakt"), note: v("note"), siden_aar: siden }), "Sponsoren er tilføjet.");
+  }
+  if (id === "sv-bevisinfo") {
+    svGør(async () => {
+      const data = { fulde_navn: v("fulde_navn"), foedselsdato: v("foedselsdato") || null, klub: v("klub"), yndlingsdisciplin: v("yndlingsdisciplin"), bevis_tekst: v("bevis_tekst"), opdateret: new Date().toISOString() };
+      const url = await billede(); if (url) data.bevis_billede = url;
+      return api.tabel("update", "sponsor_sider", data, { familie_id: fid() });
+    }, "Oplysningerne til sponsorbeviset er gemt.");
   }
 });
 document.addEventListener("change", e => {
@@ -1242,6 +1268,11 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
   if (b.dataset.a === "sv-slet") { if (confirm("Vil du slette den?")) svGør(() => api.tabel("delete", b.dataset.t, null, { id: +b.dataset.id }), "Slettet."); }
   if (b.dataset.a === "sv-nyt-link") { if (confirm("Det gamle link holder op med at virke. Vil du lave et nyt?")) svGør(() => api.rpc("nyt_sponsor_link", {}), "Der er lavet et nyt link."); }
+  if (b.dataset.a === "sv-del-bevis") {
+    const url = bevisLink(b.dataset.t), barn = S.fam[fid()]?.barn?.split(" ")[0] || "";
+    if (navigator.share) { try { await navigator.share({ title: "Sponsorbevis", text: `Tak fordi du støtter ${barn}. Her er dit sponsorbevis, som du kan udskrive:`, url }); } catch {} }
+    else { try { await navigator.clipboard.writeText(url); SV.besked = `Linket til ${b.dataset.n}s sponsorbevis er kopieret.`; } catch {} tegn(); }
+  }
   if (b.dataset.a === "sv-kopier") { try { await navigator.clipboard.writeText(svLink()); SV.besked = "Linket er kopieret."; } catch { SV.besked = "Kunne ikke kopiere. Tryk og hold på linket i stedet."; } tegn(); }
   if (b.dataset.a === "sv-del") {
     const barn = S.fam[fid()]?.barn?.split(" ")[0] || "";

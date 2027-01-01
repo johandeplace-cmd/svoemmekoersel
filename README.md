@@ -86,3 +86,7 @@ Kør `supabase/opdatering-8-sponsorvisning.sql` i Supabase. Den laver også mapp
 - Siden kan deles med et link (`side.html?l=...`) uden login, når familien slår deling til. Linket kan skiftes ud.
 - Den delte side viser barnets fornavn, mål, kommende stævner, resultater og opslag.
 - Sponsorliste og beviser/medaljer er kun synlige for familien selv, heller ikke for admin.
+
+## Sponsorbevis (opdatering 9)
+
+Kør `supabase/opdatering-9-sponsorbevis.sql`. Under Sponsorvisning skriver familien oplysningerne til beviset én gang (navn, fødselsdato, klub, yndlingsdisciplin, tekst og billede). Hver sponsor har sit eget link (`bevis.html?b=...`) til et bevis, der kan udskrives på A4. Beviset viser årstal og antal år som fast støtte, men aldrig beløb eller andre sponsorer.
