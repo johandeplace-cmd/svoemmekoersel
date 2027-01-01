@@ -19,6 +19,8 @@
   const n = d.sponsor.length, kl = n > 26 ? " meget-lang" : n > 14 ? " lang" : "";
   const info = [d.alder != null && `${d.alder} år`, d.klub].filter(Boolean).join(" · ");
   const første = d.aar_som_stoette <= 1;
+  const fra = Math.min(d.siden_aar || d.aar, d.aar);
+  const aarene = Array.from({ length: d.aar - fra + 1 }, (_, i) => fra + i);
   $("#bevis").innerHTML = `<article class="cert">
     <img class="splash-v" src="bevis-grafik/splash-venstre.webp" alt="">
     <img class="splash-h" src="bevis-grafik/splash-hoejre.webp" alt="">
@@ -32,7 +34,8 @@
         ${d.disciplin ? `<p class="info">Yndlingsdisciplin: ${esc(d.disciplin)}</p>` : ""}
         ${d.tekst ? `<p class="om">${esc(d.tekst)}</p>` : ""}
       </div>
-      <p class="tal">${første ? `<span class="stor">1.</span><span class="enhed">år som sponsor</span>` : `<span class="stor">${d.aar_som_stoette}</span><span class="enhed">år som fast støtte</span>`}</p>
+      <p class="tal">${første ? `<span class="stor">1.</span><span class="enhed">år som sponsor</span>` : `<span class="stor">${d.aar_som_stoette}</span><span class="enhed">år som fast støtte</span>`}
+        <span class="aarliste">${aarene.length > 6 ? `${aarene[0]} – ${aarene.at(-1)}` : aarene.join(" · ")}</span></p>
     </div>
     ${d.logo ? `<img class="splogo" src="${esc(d.logo)}" alt="${esc(d.sponsor)}">` : ""}
     <p class="tak">Tak for din støtte!</p>
