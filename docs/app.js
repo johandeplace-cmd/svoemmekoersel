@@ -975,7 +975,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701020110";
+const VERSION = "202701020130";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
@@ -1355,7 +1355,7 @@ function kalenderSide() {
       <div class="kmgrid">${Array.from({ length: 42 }, (_, i) => {
         const d = plusDage(fra, i), ev = liste.filter(x => sammeDag(x.s, d)), ude = d.getMonth() !== K.dato.getMonth();
         return `<button type="button" role="gridcell" class="kcell${ude ? " ude" : ""}${sammeDag(d, idag) ? " idag" : ""}${dag && sammeDag(d, dag) ? " valgt" : ""}" data-a="kal-dag" data-d="${ymd(d)}" aria-label="${d.getDate()}. ${MDR_LANG[d.getMonth()]}, ${ev.length} aktiviteter">
-          <span class="num">${d.getDate()}</span><span class="dots">${ev.slice(0, 4).map(x => `<i data-type="${x.type}"${x.min_tur ? ' class="min"' : ""}></i>`).join("")}${ev.length > 4 ? "+" : ""}</span></button>`;
+          <span class="num">${d.getDate()}</span><span class="knames">${ev.slice(0, 3).map(x => `<b data-type="${x.type}"${x.min_tur ? ' class="min"' : ""}>${kl(x.s)} ${esc(x.navn)}</b>`).join("")}${ev.length > 3 ? `<small>+${ev.length - 3} mere</small>` : ""}</span><span class="dots">${ev.slice(0, 4).map(x => `<i data-type="${x.type}"${x.min_tur ? ' class="min"' : ""}></i>`).join("")}${ev.length > 4 ? "+" : ""}</span></button>`;
       }).join("")}</div></div>
       ${dag ? `<section class="kdagvis"><h3>${DAG[dag.getDay()]} ${dato(dag)}</h3>${(() => { const ev = liste.filter(x => sammeDag(x.s, dag)); return ev.length ? `<ul class="kevs">${ev.map(x => kEvent(x)).join("")}</ul>` : `<p class="muted">Intet denne dag.</p>`; })()}</section>` : `<p class="muted">Tryk på en dag for at se aktiviteterne.</p>`}`;
   }
