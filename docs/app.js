@@ -975,7 +975,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701020000";
+const VERSION = "202701020030";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
@@ -1374,7 +1374,7 @@ function kalenderSide() {
 const kFeed = () => {
   if (!K.token || !C.supabaseUrl) return "";
   const p = new URLSearchParams({ t: K.token, typer: [...K.typer].join(",") }); if (K.mine) p.set("mine", "1");
-  return `${C.supabaseUrl}/functions/v1/kalender?${p}`;
+  return `${C.supabaseUrl}/functions/v1/Kalender?${p}`;
 };
 function kAbonnement() {
   if (api.demo) return `<section class="kabo"><h3>Hent kalenderen</h3><p class="muted">Kan ikke prøves i demoen.</p></section>`;
