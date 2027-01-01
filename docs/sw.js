@@ -1,4 +1,4 @@
-// Version 202612292130
+// Version 202701020200
 // Service worker: viser push-beskeder og åbner appen, når man trykker på dem.
 // Den gemmer ikke noget offline, så appen altid er den nyeste version.
 self.addEventListener("install", () => self.skipWaiting());
@@ -14,9 +14,11 @@ self.addEventListener("push", e => {
 
 self.addEventListener("notificationclick", e => {
   e.notification.close();
-  const url = new URL("./" + (e.notification.data?.url || ""), self.registration.scope).href;
+  const u = e.notification.data?.url || "";
+  const url = /^https?:/.test(u) ? u : new URL("./" + u, self.registration.scope).href;
+  const side = url.includes("side.html");
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(l => {
-    for (const c of l) if (c.url.startsWith(self.registration.scope)) { c.navigate(url); return c.focus(); }
+    for (const c of l) if (c.url.startsWith(self.registration.scope) && c.url.includes("side.html") === side) { c.navigate(url); return c.focus(); }
     return self.clients.openWindow(url);
   }));
 });

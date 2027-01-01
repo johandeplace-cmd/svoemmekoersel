@@ -97,3 +97,10 @@ Kør `supabase/opdatering-9-sponsorbevis.sql`. Under Sponsorvisning skriver fami
 2. Opret Edge Function `Kalender` (adressen slutter på /Kalender med stort K) med `supabase/functions/kalender/index.ts` og slå "Verify JWT" fra.
 
 Fanen Kalender kan ses af alle med login, i uge- og månedsvisning med filtre for træning, stævner, camp, andet og egne kørsler. Kørsler vises kun for dem med kørselsadgang. Hver forælder har et personligt abonnementslink til Google Kalender, Outlook og iPhone, og kan også hente en .ics-fil.
+
+## Sponsorer får besked om nyt (opdatering 11)
+
+1. Kør `supabase/opdatering-11-sponsor-push.sql`.
+2. Opdater Edge Function `push` med den nye `supabase/functions/push/index.ts`.
+
+På den delte sponsorside kan sponsorer trykke "Få besked om nyt". De får en push-besked ved nye opslag, resultater og mål, og når et mål er nået. På iPhone skal siden lægges på hjemmeskærmen først. Hver sponsor kan også have sit logo på sponsorbeviset (Sponsorvisning → Sponsorer → Tilføj logo).

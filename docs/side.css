@@ -14,3 +14,12 @@
 .pubposts img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: cover; background: var(--color-paper-2); }
 .pubposts p { margin: var(--space-2xs) 0 0; }
 .pubfoot { margin-top: var(--space-xl); padding-top: var(--space-md); padding-bottom: var(--space-xl); color: var(--color-muted); border-top: 1px solid var(--color-paper-2); }
+
+/* Mobilen først: siden holdes smal, også på en computer */
+body.pub { display: block; }
+.pub main.container, .pub footer.container, .pub .pubhead .container { max-width: 680px; margin-inline: auto; padding-inline: var(--gutter); }
+.folg { margin-top: var(--space-md); padding: var(--space-sm) var(--space-md); background: var(--color-accent); color: var(--color-accent-ink); }
+.folg p { margin: 0 0 var(--space-xs); }
+.folg p:last-child { margin-bottom: 0; }
+.folg .pbtn { min-height: 48px; padding: 0 var(--space-md); border: 0; background: var(--color-ink); color: var(--color-paper); font: 600 var(--text-md) var(--font-body); cursor: pointer; }
+.folg .muted { color: var(--color-accent-ink); opacity: .8; }

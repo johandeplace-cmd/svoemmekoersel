@@ -975,7 +975,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701020130";
+const VERSION = "202701020200";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
@@ -1202,8 +1202,8 @@ function sponsorvisning() {
       <button type="submit" class="btn btn--primary">Gem</button></form>
 
     <section class="svbox privat"><h3>Sponsorer <span class="tag">Kun jer</span></h3>
-      ${d.sponsorer.length ? `<ul class="svlist">${d.sponsorer.map(x => { const aar = Math.max(1, new Date().getFullYear() - (x.siden_aar || new Date().getFullYear()) + 1); return `<li class="sprow"><span><b>${esc(x.navn)}</b>${x.beloeb != null ? ` · ${kr(x.beloeb)}` : ""}<br><span class="muted">${aar === 1 ? "Ny sponsor i år" : `Fast støtte i ${aar} år (siden ${x.siden_aar})`}${x.kontakt || x.note ? " · " + esc([x.kontakt, x.note].filter(Boolean).join(" · ")) : ""}</span></span>
-        <span class="row">${x.token ? `<a class="btn" href="${bevisLink(x.token)}" target="_blank" rel="noopener">Sponsorbevis</a><button type="button" class="linkbtn dark" data-a="sv-del-bevis" data-t="${x.token}" data-n="${esc(x.navn)}">Send link</button>` : ""}${slet("sponsorer", x.id, x.navn)}</span></li>`; }).join("")}</ul>
+      ${d.sponsorer.length ? `<ul class="svlist">${d.sponsorer.map(x => { const aar = Math.max(1, new Date().getFullYear() - (x.siden_aar || new Date().getFullYear()) + 1); return `<li class="sprow">${x.logo ? `<img class="splogo" src="${esc(x.logo)}" alt="Logo for ${esc(x.navn)}">` : ""}<span><b>${esc(x.navn)}</b>${x.beloeb != null ? ` · ${kr(x.beloeb)}` : ""}<br><span class="muted">${aar === 1 ? "Ny sponsor i år" : `Fast støtte i ${aar} år (siden ${x.siden_aar})`}${x.kontakt || x.note ? " · " + esc([x.kontakt, x.note].filter(Boolean).join(" · ")) : ""}</span></span>
+        <span class="row">${x.token ? `<a class="btn" href="${bevisLink(x.token)}" target="_blank" rel="noopener">Sponsorbevis</a><button type="button" class="linkbtn dark" data-a="sv-del-bevis" data-t="${x.token}" data-n="${esc(x.navn)}">Send link</button>` : ""}<label class="linkbtn dark logoknap">${x.logo ? "Skift logo" : "Tilføj logo"}<input type="file" accept="image/png,image/jpeg,image/webp" data-a="sv-logo" data-id="${x.id}" hidden></label>${slet("sponsorer", x.id, x.navn)}</span></li>`; }).join("")}</ul>
         <p class="muted">I alt ${kr(d.sponsorer.reduce((a, x) => a + Number(x.beloeb || 0), 0))} fra ${d.sponsorer.length} sponsor${d.sponsorer.length === 1 ? "" : "er"}.</p>` : `<p class="muted">Ingen sponsorer endnu.</p>`}
       <form class="memberform" id="sv-sponsor">
         <label>Navn<input name="navn" placeholder="Fx Bager Hansen" required></label>
@@ -1264,6 +1264,7 @@ document.addEventListener("submit", e => {
 document.addEventListener("change", e => {
   const t = e.target;
   if (t.dataset.a === "sv-aktiv") svGør(() => api.tabel("update", "sponsor_sider", { aktiv: t.checked }, { familie_id: fid() }), t.checked ? "Siden er delt." : "Siden er ikke længere delt.");
+  if (t.dataset.a === "sv-logo" && t.files?.[0]) svGør(async () => api.tabel("update", "sponsorer", { logo: await api.upload(fid(), await lilleBillede(t.files[0])) }, { id: +t.dataset.id }), "Logoet er gemt og står nu på sponsorens bevis.");
   if (t.dataset.a === "sv-naaet") svGør(() => api.tabel("update", "sponsor_maal", { naaet: t.checked }, { id: +t.dataset.id }), t.checked ? "Flot, målet er nået." : "");
 });
 document.addEventListener("click", async e => {

@@ -8,9 +8,10 @@
   const token = new URLSearchParams(location.search).get("l") || "";
   const C = window.SVK || {};
   if (!token || !C.supabaseUrl) return vis("Siden findes ikke", `<p class="lead">Linket virker ikke. Spørg den, der sendte det, om et nyt.</p>`);
-  let d;
+  let d, klient;
+  const sb2 = () => klient;
   try {
-    const sb = supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    const sb = klient = supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     const r = await sb.rpc("sponsor_side", { p_token: token });
     if (r.error) throw r.error;
     d = r.data;
@@ -24,5 +25,45 @@
   if (d.resultater.length) h += `<section class="pubsec"><h2>Resultater</h2><ul class="publist">${d.resultater.map(r => `<li><b>${esc(r.disciplin)}${r.tid ? ` · ${esc(r.tid)}` : ""}${r.placering ? ` · nr. ${esc(r.placering)}` : ""}</b><span class="muted">${esc(r.staevne)} · ${dag(r.dato)}${r.note ? ` · ${esc(r.note)}` : ""}</span></li>`).join("")}</ul></section>`;
   if (d.opslag.length) h += `<section class="pubsec"><h2>Seneste nyt</h2><ul class="pubposts">${d.opslag.map(o => `<li>${o.billede ? `<img src="${esc(o.billede)}" alt="" loading="lazy">` : ""}${o.tekst ? `<p>${esc(o.tekst).replace(/\n/g, "<br>")}</p>` : ""}<p class="muted">${dag(o.dato)}</p></li>`).join("")}</ul></section>`;
   if (!h) h = `<p class="lead">Her kommer snart mål, resultater og nyt fra ${esc(d.barn)}.</p>`;
-  vis(titel, h);
+  vis(titel, `<section class="folg" id="folg" aria-live="polite"></section>` + h);
+  folg(d.barn);
+
+  // ── Få besked om nyt (push) ──────────────────────────────────────
+  async function folg(barn) {
+    const el = $("#folg");
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const app = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    const kan = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    let reg = null, sub = null, besked = "";
+    if (kan) { try { reg = await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }); await navigator.serviceWorker.ready; sub = await reg.pushManager.getSubscription(); } catch {} }
+    const tegn = () => {
+      let inner;
+      if (ios && !app) inner = `<p><b>Få besked, når der er nyt fra ${esc(barn)}.</b> På iPhone: tryk på <b>Del-knappen</b> nederst, vælg <b>Føj til hjemmeskærm</b>, og åbn siden fra ikonet. Tryk så på knappen her.</p>`;
+      else if (!kan) inner = `<p>Din browser kan ikke give beskeder. Brug Chrome på Android eller Safari på iPhone.</p>`;
+      else if (Notification.permission === "denied") inner = `<p>Beskeder er blokeret. Slå dem til i telefonens indstillinger, hvis du vil have besked om nyt.</p>`;
+      else if (sub) inner = `<p><b>Du får besked, når der er nyt fra ${esc(barn)}.</b></p><button type="button" class="linkbtn dark" id="folg-fra">Slå beskeder fra</button>`;
+      else inner = `<p><b>Vil du have besked, når der er nyt fra ${esc(barn)}?</b> Nye resultater, mål og billeder.</p><button type="button" class="pbtn" id="folg-til">Få besked om nyt</button>`;
+      el.innerHTML = inner + (besked ? `<p class="muted">${esc(besked)}</p>` : "");
+      el.querySelector("#folg-til")?.addEventListener("click", til);
+      el.querySelector("#folg-fra")?.addEventListener("click", fra);
+    };
+    const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+    async function til() {
+      try {
+        if (await Notification.requestPermission() !== "granted") throw new Error("Du sagde nej til beskeder.");
+        const { publicKey } = await fetch(`${C.supabaseUrl}/functions/v1/push`).then(r => r.json());
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+        const j = sub.toJSON();
+        const r = await sb2().rpc("gem_sponsor_push", { p_token: token, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+        if (r.error || r.data === false) throw new Error("Beskeder kunne ikke slås til. Siden er måske ikke delt længere.");
+        besked = "";
+      } catch (e) { besked = e.message; sub = null; }
+      tegn();
+    }
+    async function fra() {
+      try { const ep = sub.endpoint; await sub.unsubscribe(); await sb2().rpc("slet_sponsor_push", { p_endpoint: ep }); sub = null; besked = "Beskeder er slået fra."; } catch (e) { besked = e.message; }
+      tegn();
+    }
+    tegn();
+  }
 })();

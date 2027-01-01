@@ -34,6 +34,7 @@
       </div>
       <p class="tal">${første ? `<span class="stor">1.</span><span class="enhed">år som sponsor</span>` : `<span class="stor">${d.aar_som_stoette}</span><span class="enhed">år som fast støtte</span>`}</p>
     </div>
+    ${d.logo ? `<img class="splogo" src="${esc(d.logo)}" alt="${esc(d.sponsor)}">` : ""}
     <p class="tak">Tak for din støtte!</p>
     <div class="frame"></div>
   </article>`;

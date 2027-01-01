@@ -1,6 +1,7 @@
 // Edge Function "push": sender push-beskeder til forældrenes telefoner.
 // GET  → den offentlige nøgle, som appen bruger, når man slår push til.
 // POST {id} → sender notifikation nr. id (kaldes af databasen). Sendes kun én gang.
+// POST {sponsor_nyt} → sender nyt fra en sponsorside til dens sponsorer.
 // Nøglerne laves her første gang og gemmes i tabellen push_noegle, som kun serveren kan læse.
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -23,13 +24,38 @@ async function noegler() {
   return d;
 }
 
+// Besked til sponsorer, der følger et barns delte side.
+async function sponsorPush(k: { public_key: string; private_key: string }, id: number) {
+  const { data: n } = await db.from("sponsor_nyt").update({ pushet: true }).eq("id", id).eq("pushet", false).select().maybeSingle();
+  if (!n) return { sendt: 0 };
+  const { data: side } = await db.from("sponsor_sider").select("token, aktiv").eq("familie_id", n.familie_id).maybeSingle();
+  if (!side?.aktiv) return { sendt: 0 };
+  const { data: abb } = await db.from("sponsor_push").select("*").eq("familie_id", n.familie_id);
+  webpush.setVapidDetails("https://johandeplace-cmd.github.io/svoemmekoersel/", k.public_key, k.private_key);
+  const indhold = JSON.stringify({ title: "Nyt fra svømningen", body: n.tekst, tag: `s${n.id}`, url: `https://johandeplace-cmd.github.io/svoemmekoersel/side.html?l=${side.token}` });
+  let sendt = 0;
+  await Promise.all((abb ?? []).map(async (a) => {
+    try {
+      await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, indhold, { TTL: 86400 });
+      sendt++;
+    } catch (e) {
+      const s = (e as { statusCode?: number }).statusCode;
+      if (s === 404 || s === 410) await db.from("sponsor_push").delete().eq("endpoint", a.endpoint);
+      else console.error("sponsorpush fejlede", s, (e as Error).message);
+    }
+  }));
+  return { sendt };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const k = await noegler();
     if (req.method === "GET") return svar({ publicKey: k.public_key });
 
-    const { id } = await req.json();
+    const body = await req.json();
+    if (body.sponsor_nyt) return svar(await sponsorPush(k, body.sponsor_nyt));
+    const { id } = body;
     const { data: n } = await db.from("notifikationer").update({ pushet: true }).eq("id", id).eq("pushet", false).select().maybeSingle();
     if (!n) return svar({ sendt: 0 });
 
