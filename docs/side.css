@@ -1,0 +1,16 @@
+/* Den delte sponsorside */
+.pubhead { background: var(--color-ink); color: var(--color-paper); padding: var(--space-lg) 0 var(--space-md); border-bottom: var(--rule-bar) solid var(--color-accent); }
+.pubhead h1 { margin: var(--space-2xs) 0 0; font: 900 clamp(2.2rem, 10vw, 4rem)/.95 var(--font-display); font-variation-settings: "wdth" 140; text-transform: uppercase; color: var(--color-paper); }
+.kicker { margin: 0; font: 600 var(--text-sm) var(--font-outlier); letter-spacing: .08em; text-transform: uppercase; color: var(--color-accent); }
+.pubintro { margin-top: var(--space-md); }
+.pubsec { margin-top: var(--space-lg); border-top: var(--rule-bar) solid var(--color-ink); padding-top: var(--space-sm); }
+.pubsec h2 { margin: 0 0 var(--space-sm); }
+.pubmaal, .publist, .pubposts { list-style: none; margin: 0; padding: 0; }
+.pubmaal li { display: flex; gap: var(--space-xs); align-items: baseline; padding: var(--space-2xs) 0; font-size: var(--text-md); }
+.pubmaal .mk { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; box-shadow: inset 0 0 0 2px var(--color-ink); font-weight: 900; transform: translateY(5px); }
+.pubmaal .naaet .mk { background: var(--color-accent); color: var(--color-accent-ink); box-shadow: none; }
+.publist li { display: grid; gap: 2px; padding: var(--space-xs) 0; border-bottom: 1px solid var(--color-paper-2); }
+.pubposts { display: grid; gap: var(--space-lg); }
+.pubposts img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: cover; background: var(--color-paper-2); }
+.pubposts p { margin: var(--space-2xs) 0 0; }
+.pubfoot { margin-top: var(--space-xl); padding-top: var(--space-md); padding-bottom: var(--space-xl); color: var(--color-muted); border-top: 1px solid var(--color-paper-2); }

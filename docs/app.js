@@ -26,6 +26,19 @@ function supabaseApi(c) {
       const { data } = await sb.auth.getSession();
       return data.session?.user?.email?.toLowerCase() || null;
     },
+    async hentSv() {
+      const side = await sb.rpc("min_sponsor_side");
+      if (side.error) throw new Error(/function|schema cache/i.test(side.error.message) ? "Sponsorvisningen er ikke sat op i Supabase endnu (opdatering 8)." : side.error.message);
+      const t = ["sponsor_maal", "sponsor_resultater", "sponsor_opslag", "sponsor_beviser", "sponsorer"];
+      const r = await Promise.all(t.map(x => sb.from(x).select("*").eq("familie_id", side.data.familie_id).order(x === "sponsorer" || x === "sponsor_maal" ? "id" : "dato", { ascending: x === "sponsorer" || x === "sponsor_maal" }).order("id", { ascending: false })));
+      const [maal, resultater, opslag, beviser, sponsorer] = r.map(x => ok(x) || []);
+      return { side: side.data, maal, resultater, opslag, beviser, sponsorer };
+    },
+    async upload(fid, blob) {
+      const sti = `${fid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      ok(await sb.storage.from("sponsor").upload(sti, blob, { contentType: "image/jpeg" }));
+      return sb.storage.from("sponsor").getPublicUrl(sti).data.publicUrl;
+    },
     async verify(email, token) { ok(await sb.auth.verifyOtp({ email, token, type: "email" })); },
     async login(email) {
       ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } }));
@@ -322,7 +335,7 @@ async function inviter(email) {
 }
 
 function tegn() {
-  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
+  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.familie_id && "sponsorvisning", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
   let v = location.hash.slice(1) || tilladt[0] || "plan";
   if (!tilladt.includes(v)) v = tilladt[0] || "plan";
   document.querySelectorAll('#views a[data-v="plan"], #views a[data-v="ledige"], #views a[data-v="mine"]').forEach(a => { a.hidden = !S.adg.koersel; });
@@ -336,11 +349,13 @@ function tegn() {
   $("#staevne-link").hidden = !S.adg.staevne;
   $("#camp-link").hidden = !S.adg.camp;
   $("#sponsor-link").hidden = !harSponsor();
+  $("#sv-link").hidden = !S.mig?.familie_id;
   if (S.visNotif) html += notifPanel();
   if (tilladt.length <= 1 && v !== "indstillinger") html += `<div class="state"><h2>Ingen adgang endnu</h2><p>Bed en admin om at give dig adgang under Forældre.</p></div>`;
   else if (v === "camp") html += campSide();
   else if (v === "sponsor") html += sponsorSide();
   else if (v === "indstillinger") html += indstillinger();
+  else if (v === "sponsorvisning") html += sponsorvisning();
   else if (v === "staevne") html += staevneSide();
   else if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
@@ -957,7 +972,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202612292130";
+const VERSION = "202701011500";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
@@ -1098,6 +1113,142 @@ function visOpdatering() {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
 setInterval(tjekVersion, 10 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") tjekVersion(); });
+
+// ── Sponsorvisning: en side om barnet, som kan deles med sponsorer ──
+// Mål, resultater og opslag kommer på den delte side.
+// Sponsorer og beviser/medaljer er kun synlige for familien selv.
+const SV = { data: null, henter: false, besked: "", fejl: "" };
+const BEVIS_TYPER = { medalje: "Medalje", staevnebevis: "Stævnebevis", sponsorbevis: "Sponsorbevis", diplom: "Diplom", andet: "Andet" };
+const svLink = () => SV.data?.side ? new URL(`side.html?l=${SV.data.side.token}`, location.href.split("#")[0]).href : "";
+async function hentSv() {
+  if (SV.henter) return; SV.henter = true;
+  try { SV.data = await api.hentSv(); SV.fejl = ""; } catch (e) { SV.fejl = e.message; }
+  SV.henter = false; tegn();
+}
+const dk = d => d ? dato(new Date(d + "T12:00")) : "";
+function sponsorvisning() {
+  if (api.demo || !api.hentSv) return `<section class="sv"><h2>Sponsorvisning</h2><p class="muted">Sponsorvisningen kan ikke prøves i demoen.</p></section>`;
+  if (!SV.data) { if (!SV.fejl) hentSv(); return `<section class="sv"><h2>Sponsorvisning</h2><p class="${SV.fejl ? "state error" : "muted"}">${SV.fejl ? esc(SV.fejl) : "Henter …"}</p></section>`; }
+  const d = SV.data, s = d.side, barn = esc(S.fam[S.mig.familie_id]?.barn || "");
+  const slet = (t, id, hvad) => `<button type="button" class="linkbtn dark" data-a="sv-slet" data-t="${t}" data-id="${id}" aria-label="Slet ${esc(hvad)}">Slet</button>`;
+  return `<section class="sv"><h2>Sponsorvisning</h2>
+    <p class="intro">En side om ${barn}, som I kan dele med sponsorer, familie og venner. Mål, resultater og opslag kommer på den delte side. Sponsorer og beviser kan kun I selv se.</p>
+    ${SV.besked ? `<p class="state" role="status">${esc(SV.besked)}</p>` : ""}
+
+    <section class="svbox"><h3>Del siden</h3>
+      <label class="chkline"><input type="checkbox" data-a="sv-aktiv"${s.aktiv ? " checked" : ""}> Siden er delt, så linket virker</label>
+      ${s.aktiv ? `<p class="svlink"><a href="${svLink()}" target="_blank" rel="noopener">${esc(svLink())}</a></p>
+        <div class="row"><button type="button" class="btn btn--primary" data-a="sv-del">Del linket</button>
+        <button type="button" class="btn" data-a="sv-kopier">Kopier linket</button>
+        <button type="button" class="linkbtn dark" data-a="sv-nyt-link">Lav et nyt link</button></div>
+        <p class="muted">Alle med linket kan se siden. Laver I et nyt link, holder det gamle op med at virke.</p>`
+      : `<p class="muted">Slå den til, når I vil dele siden. Indtil da kan ingen andre se den.</p>`}
+    </section>
+
+    <form class="memberform svform" id="sv-side"><h3 class="wide">Overskrift og tekst</h3>
+      <label class="wide">Overskrift<input name="overskrift" value="${esc(s.overskrift)}" placeholder="Fx ${barn} svømmer mod DM"></label>
+      <label class="wide">Tekst om ${barn}<textarea name="intro" rows="4" placeholder="Hvem er ${barn}, hvor længe har han eller hun svømmet, og hvad går sponsorpengene til?">${esc(s.intro)}</textarea></label>
+      <button type="submit" class="btn btn--primary">Gem</button></form>
+
+    <section class="svbox"><h3>Mål</h3>
+      ${d.maal.length ? `<ul class="svlist">${d.maal.map(m => `<li><label class="chkline"><input type="checkbox" data-a="sv-naaet" data-id="${m.id}"${m.naaet ? " checked" : ""}> <span class="${m.naaet ? "done" : ""}">${esc(m.tekst)}</span></label>${slet("sponsor_maal", m.id, m.tekst)}</li>`).join("")}</ul>` : `<p class="muted">Ingen mål endnu.</p>`}
+      <form class="inline-form" id="sv-maal"><label class="vh" for="sv-maal-t">Nyt mål</label><input id="sv-maal-t" name="tekst" placeholder="Fx under 40 sek på 50 m fri" required><button type="submit" class="btn">Tilføj</button></form>
+    </section>
+
+    <section class="svbox"><h3>Resultater</h3>
+      ${d.resultater.length ? `<ul class="svlist">${d.resultater.map(r => `<li><span><b>${esc(r.disciplin || "Løb")}</b> ${esc(r.tid)}${r.placering ? ` · nr. ${esc(r.placering)}` : ""}<br><span class="muted">${esc(r.staevne)} · ${dk(r.dato)}${r.note ? ` · ${esc(r.note)}` : ""}</span></span>${slet("sponsor_resultater", r.id, r.disciplin)}</li>`).join("")}</ul>` : `<p class="muted">Ingen resultater endnu.</p>`}
+      <form class="memberform" id="sv-res">
+        <label>Dato<input type="date" name="dato" value="${ymd(new Date())}" required></label>
+        <label>Stævne<input name="staevne" placeholder="Fx Klubmesterskab" required></label>
+        <label>Disciplin<input name="disciplin" placeholder="Fx 50 m fri" required></label>
+        <label>Tid<input name="tid" placeholder="Fx 41,22"></label>
+        <label>Placering<input name="placering" inputmode="numeric" placeholder="Fx 2"></label>
+        <label>Note<input name="note" placeholder="Fx ny personlig rekord"></label>
+        <button type="submit" class="btn btn--primary">Tilføj resultat</button></form>
+    </section>
+
+    <section class="svbox"><h3>Opslag og billeder</h3>
+      <form class="memberform" id="sv-opslag">
+        <label class="wide">Tekst<textarea name="tekst" rows="3" placeholder="Fx Første træning på camp i Tommerup"></textarea></label>
+        <label>Dato<input type="date" name="dato" value="${ymd(new Date())}"></label>
+        <label>Billede<input type="file" name="billede" accept="image/*"></label>
+        <button type="submit" class="btn btn--primary">Læg op</button></form>
+      ${d.opslag.length ? `<ul class="svposts">${d.opslag.map(o => `<li>${o.billede ? `<img src="${esc(o.billede)}" alt="" loading="lazy">` : ""}<p>${esc(o.tekst)}</p><p class="muted">${dk(o.dato)} ${slet("sponsor_opslag", o.id, "opslag")}</p></li>`).join("")}</ul>` : ""}
+    </section>
+
+    <section class="svbox privat"><h3>Beviser og medaljer <span class="tag">Kun jer</span></h3>
+      ${d.beviser.length ? `<ul class="svgrid">${d.beviser.map(b => `<li>${b.billede ? `<img src="${esc(b.billede)}" alt="${esc(b.titel)}" loading="lazy">` : `<div class="noimg">${BEVIS_TYPER[b.type]}</div>`}<p><b>${esc(b.titel || BEVIS_TYPER[b.type])}</b><br><span class="muted">${BEVIS_TYPER[b.type]} · ${dk(b.dato)}</span></p>${slet("sponsor_beviser", b.id, b.titel)}</li>`).join("")}</ul>` : `<p class="muted">Ingen beviser endnu.</p>`}
+      <form class="memberform" id="sv-bevis">
+        <label>Type<select name="type">${Object.entries(BEVIS_TYPER).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+        <label>Titel<input name="titel" placeholder="Fx Guld, 50 m fri"></label>
+        <label>Dato<input type="date" name="dato" value="${ymd(new Date())}"></label>
+        <label>Billede<input type="file" name="billede" accept="image/*"></label>
+        <button type="submit" class="btn btn--primary">Gem bevis</button></form>
+    </section>
+
+    <section class="svbox privat"><h3>Sponsorer <span class="tag">Kun jer</span></h3>
+      ${d.sponsorer.length ? `<ul class="svlist">${d.sponsorer.map(x => `<li><span><b>${esc(x.navn)}</b>${x.beloeb != null ? ` · ${kr(x.beloeb)}` : ""}${x.kontakt || x.note ? `<br><span class="muted">${esc([x.kontakt, x.note].filter(Boolean).join(" · "))}</span>` : ""}</span>${slet("sponsorer", x.id, x.navn)}</li>`).join("")}</ul>
+        <p class="muted">I alt ${kr(d.sponsorer.reduce((a, x) => a + Number(x.beloeb || 0), 0))} fra ${d.sponsorer.length} sponsor${d.sponsorer.length === 1 ? "" : "er"}.</p>` : `<p class="muted">Ingen sponsorer endnu.</p>`}
+      <form class="memberform" id="sv-sponsor">
+        <label>Navn<input name="navn" placeholder="Fx Bager Hansen" required></label>
+        <label>Beløb<input name="beloeb" inputmode="decimal" placeholder="Fx 500"></label>
+        <label>Kontakt<input name="kontakt" placeholder="Telefon eller mail"></label>
+        <label>Note<input name="note" placeholder="Fx betalt, tak sendt"></label>
+        <button type="submit" class="btn btn--primary">Tilføj sponsor</button></form>
+    </section></section>`;
+}
+
+// Billeder gøres mindre på telefonen, før de sendes.
+async function lilleBillede(fil) {
+  const img = await createImageBitmap(fil).catch(() => null);
+  if (!img) throw new Error("Billedet kunne ikke læses. Prøv et JPG eller PNG.");
+  const maks = 1600, k = Math.min(1, maks / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+}
+async function svGør(fn, besked) {
+  SV.besked = "Gemmer …"; tegn();
+  try { await fn(); SV.data = await api.hentSv(); SV.besked = besked || ""; }
+  catch (e) { SV.besked = e.message || "Noget gik galt"; }
+  tegn();
+}
+const fid = () => S.mig.familie_id;
+document.addEventListener("submit", e => {
+  const f = e.target, id = f.id; if (!id.startsWith("sv-")) return;
+  e.preventDefault();
+  const v = n => (f[n]?.value || "").trim();
+  const billede = async () => f.billede?.files?.[0] ? api.upload(fid(), await lilleBillede(f.billede.files[0])) : "";
+  if (id === "sv-side") svGør(() => api.tabel("update", "sponsor_sider", { overskrift: v("overskrift"), intro: v("intro"), opdateret: new Date().toISOString() }, { familie_id: fid() }), "Gemt.");
+  if (id === "sv-maal") svGør(() => api.tabel("insert", "sponsor_maal", { familie_id: fid(), tekst: v("tekst") }), "Målet er tilføjet.");
+  if (id === "sv-res") svGør(() => api.tabel("insert", "sponsor_resultater", { familie_id: fid(), dato: v("dato"), staevne: v("staevne"), disciplin: v("disciplin"), tid: v("tid"), placering: v("placering"), note: v("note") }), "Resultatet er tilføjet.");
+  if (id === "sv-opslag") {
+    if (!v("tekst") && !f.billede.files[0]) { SV.besked = "Skriv en tekst eller vælg et billede."; return tegn(); }
+    svGør(async () => api.tabel("insert", "sponsor_opslag", { familie_id: fid(), dato: v("dato") || ymd(new Date()), tekst: v("tekst"), billede: await billede() }), "Opslaget er lagt op.");
+  }
+  if (id === "sv-bevis") svGør(async () => api.tabel("insert", "sponsor_beviser", { familie_id: fid(), type: v("type"), titel: v("titel"), dato: v("dato") || ymd(new Date()), billede: await billede() }), "Beviset er gemt.");
+  if (id === "sv-sponsor") {
+    const b = v("beloeb") ? Number(v("beloeb").replace(/\s|kr\.?/gi, "").replace(/\./g, "").replace(",", ".")) : null;
+    if (b !== null && !Number.isFinite(b)) { SV.besked = "Beløbet skal være et tal, fx 500."; return tegn(); }
+    svGør(() => api.tabel("insert", "sponsorer", { familie_id: fid(), navn: v("navn"), beloeb: b, kontakt: v("kontakt"), note: v("note") }), "Sponsoren er tilføjet.");
+  }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.a === "sv-aktiv") svGør(() => api.tabel("update", "sponsor_sider", { aktiv: t.checked }, { familie_id: fid() }), t.checked ? "Siden er delt." : "Siden er ikke længere delt.");
+  if (t.dataset.a === "sv-naaet") svGør(() => api.tabel("update", "sponsor_maal", { naaet: t.checked }, { id: +t.dataset.id }), t.checked ? "Flot, målet er nået." : "");
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  if (b.dataset.a === "sv-slet") { if (confirm("Vil du slette den?")) svGør(() => api.tabel("delete", b.dataset.t, null, { id: +b.dataset.id }), "Slettet."); }
+  if (b.dataset.a === "sv-nyt-link") { if (confirm("Det gamle link holder op med at virke. Vil du lave et nyt?")) svGør(() => api.rpc("nyt_sponsor_link", {}), "Der er lavet et nyt link."); }
+  if (b.dataset.a === "sv-kopier") { try { await navigator.clipboard.writeText(svLink()); SV.besked = "Linket er kopieret."; } catch { SV.besked = "Kunne ikke kopiere. Tryk og hold på linket i stedet."; } tegn(); }
+  if (b.dataset.a === "sv-del") {
+    const barn = S.fam[fid()]?.barn?.split(" ")[0] || "";
+    if (navigator.share) { try { await navigator.share({ title: `${barn} svømmer`, text: `Følg ${barn} på svømmeholdet`, url: svLink() }); } catch {} }
+    else { try { await navigator.clipboard.writeText(svLink()); SV.besked = "Linket er kopieret."; } catch {} tegn(); }
+  }
+});
 
 let ventende;
 async function start() {

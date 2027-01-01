@@ -77,3 +77,12 @@ Kør `supabase/opdatering-6-sponsor-notifikationer.sql` i Supabase.
 Hver forælder slår push til under Indstillinger og vælger, hvilke beskeder de vil have. På iPhone skal appen være lagt på hjemmeskærmen (iOS 16.4 eller nyere). Nøglerne til push laves automatisk første gang og ligger kun i databasen.
 
 Når appen ændres: opdater `VERSION` i `docs/app.js` og `docs/version.json` til samme værdi. Så får alle en "Opdater nu"-knap.
+
+## Sponsorvisning (opdatering 8)
+
+Kør `supabase/opdatering-8-sponsorvisning.sql` i Supabase. Den laver også mappen `sponsor` i Storage til billeder.
+
+- Hver familie har en fane, der hedder Sponsorvisning, om sit eget barn: mål, resultater, opslag med billeder, beviser og medaljer og en sponsorliste.
+- Siden kan deles med et link (`side.html?l=...`) uden login, når familien slår deling til. Linket kan skiftes ud.
+- Den delte side viser barnets fornavn, mål, kommende stævner, resultater og opslag.
+- Sponsorliste og beviser/medaljer er kun synlige for familien selv, heller ikke for admin.
