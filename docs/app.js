@@ -337,7 +337,7 @@ async function inviter(email) {
 }
 
 function tegn() {
-  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.mig && "kalender", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.familie_id && "sponsorvisning", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
+  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.mig && "kalender", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", harSponsor() && S.mig?.familie_id && "sponsorvisning", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
   let v = location.hash.slice(1) || tilladt[0] || "plan";
   if (!tilladt.includes(v)) v = tilladt[0] || "plan";
   document.querySelectorAll('#views a[data-v="plan"], #views a[data-v="ledige"], #views a[data-v="mine"]').forEach(a => { a.hidden = !S.adg.koersel; });
@@ -351,7 +351,7 @@ function tegn() {
   $("#staevne-link").hidden = !S.adg.staevne;
   $("#camp-link").hidden = !S.adg.camp;
   $("#sponsor-link").hidden = !harSponsor();
-  $("#sv-link").hidden = !S.mig?.familie_id;
+  $("#sv-link").hidden = !(harSponsor() && S.mig?.familie_id);
   if (S.visNotif) html += notifPanel();
   if (tilladt.length <= 1 && v !== "indstillinger") html += `<div class="state"><h2>Ingen adgang endnu</h2><p>Bed en admin om at give dig adgang under Forældre.</p></div>`;
   else if (v === "camp") html += campSide();
@@ -909,7 +909,7 @@ document.addEventListener("click", async e => {
 
 // ── Sponsorkonto ────────────────────────────────────────────────────
 const SP = { fam: null, besked: "" };
-const harSponsor = () => !!(S.mig && (S.mig.admin || S.mig.familie_id));
+const harSponsor = () => !!S.mig?.admin;   // kun admin ser sponsorfanerne
 const kr = n => Number(n).toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " kr.";
 const saldo = fid => S.sponsor.filter(p => p.familie_id === fid).reduce((s, p) => s + Number(p.beloeb), 0);
 function sponsorSide() {
@@ -975,7 +975,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701020100";
+const VERSION = "202701020110";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
