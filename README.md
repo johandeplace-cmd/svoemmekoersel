@@ -90,3 +90,10 @@ Kør `supabase/opdatering-8-sponsorvisning.sql` i Supabase. Den laver også mapp
 ## Sponsorbevis (opdatering 9)
 
 Kør `supabase/opdatering-9-sponsorbevis.sql`. Under Sponsorvisning skriver familien oplysningerne til beviset én gang (navn, fødselsdato, klub, yndlingsdisciplin, tekst og billede). Hver sponsor har sit eget link (`bevis.html?b=...`) til et bevis, der kan udskrives på A4. Beviset viser årstal og antal år som fast støtte, men aldrig beløb eller andre sponsorer.
+
+## Kalender (opdatering 10)
+
+1. Kør `supabase/opdatering-10-kalender.sql`.
+2. Opret Edge Function `kalender` med `supabase/functions/kalender/index.ts` og slå "Verify JWT" fra.
+
+Fanen Kalender kan ses af alle med login, i uge- og månedsvisning med filtre for træning, stævner, camp, andet og egne kørsler. Kørsler vises kun for dem med kørselsadgang. Hver forælder har et personligt abonnementslink til Google Kalender, Outlook og iPhone, og kan også hente en .ics-fil.

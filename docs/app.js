@@ -113,6 +113,7 @@ function supabaseApi(c) {
     },
     async skriv(aid, tekst, mig) { ok(await sb.from("beskeder").insert({ aktivitet_id: aid, email: mig.email, navn: mig.navn, tekst })); },
     async rpc(fn, args) { return ok(await sb.rpc(fn, args)); },
+    async kalender(fra, til) { return ok(await sb.rpc("kalender", { p_fra: fra, p_til: til })); },
     lyt(cb) { sb.channel("alt").on("postgres_changes", { event: "*", schema: "public" }, cb).subscribe(); },
   };
 }
@@ -336,7 +337,7 @@ async function inviter(email) {
 }
 
 function tegn() {
-  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.familie_id && "sponsorvisning", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
+  const tilladt = [S.adg.koersel && "plan", S.adg.koersel && "ledige", S.adg.koersel && "mine", S.mig && "kalender", S.adg.staevne && "staevne", S.adg.camp && "camp", harSponsor() && "sponsor", S.mig?.familie_id && "sponsorvisning", S.mig?.admin && "foraeldre", S.mig && "indstillinger"].filter(Boolean);
   let v = location.hash.slice(1) || tilladt[0] || "plan";
   if (!tilladt.includes(v)) v = tilladt[0] || "plan";
   document.querySelectorAll('#views a[data-v="plan"], #views a[data-v="ledige"], #views a[data-v="mine"]').forEach(a => { a.hidden = !S.adg.koersel; });
@@ -357,6 +358,7 @@ function tegn() {
   else if (v === "sponsor") html += sponsorSide();
   else if (v === "indstillinger") html += indstillinger();
   else if (v === "sponsorvisning") html += sponsorvisning();
+  else if (v === "kalender") html += kalenderSide();
   else if (v === "staevne") html += staevneSide();
   else if (v === "foraeldre") html += foraeldre();
   else if (v === "ledige") html += `<p class="intro">Ture uden chauffør. Den første, der trykker Tag turen, får den. Aftal gerne i tråden først.</p>` +
@@ -973,7 +975,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701012300";
+const VERSION = "202701020000";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
@@ -1279,6 +1281,149 @@ document.addEventListener("click", async e => {
     if (navigator.share) { try { await navigator.share({ title: `${barn} svømmer`, text: `Følg ${barn} på svømmeholdet`, url: svLink() }); } catch {} }
     else { try { await navigator.clipboard.writeText(svLink()); SV.besked = "Linket er kopieret."; } catch {} tegn(); }
   }
+});
+
+// ── Kalender: uge og måned, filtre og abonnement til Google/Outlook/iPhone ──
+const KTYPER = [["traening", "Træning"], ["staevne", "Stævner"], ["camp", "Camp"], ["andet", "Andet"]];
+const K = (() => {
+  let f = null; try { f = JSON.parse(localStorage.getItem("kal-filter") || "null"); } catch {}
+  return { vis: "uge", dato: new Date(), dag: null, typer: new Set(f?.typer || KTYPER.map(x => x[0])), mine: !!f?.mine, data: {}, henter: new Set(), token: null, besked: "" };
+})();
+const gemKFilter = () => { try { localStorage.setItem("kal-filter", JSON.stringify({ typer: [...K.typer], mine: K.mine })); } catch {} };
+const mandag = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const plusDage = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const sammeDag = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const MDR_LANG = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
+const DAG_KORT = ["man", "tir", "ons", "tor", "fre", "lør", "søn"];
+function kPeriode() {
+  if (K.vis === "uge") { const f = mandag(K.dato); return [f, plusDage(f, 7)]; }
+  const f = mandag(new Date(K.dato.getFullYear(), K.dato.getMonth(), 1)); return [f, plusDage(f, 42)];
+}
+function typeAf(navn) {
+  return /stævne|mesterskab|cup/i.test(navn) ? "staevne" : /camp|lejr/i.test(navn) ? "camp" : /træning/i.test(navn) ? "traening" : "andet";
+}
+// Uden databasefunktionen (demo, eller før opdatering 10) bygges kalenderen ud fra planen.
+function kFraPlan(fra, til) {
+  return S.akt.filter(a => a.s >= fra && a.s < til).map(a => {
+    const ture = S.ture[a.id] || [];
+    return { id: "a" + a.id, aid: a.id, navn: a.navn, s: a.s, e: a.e, sted: a.sted || "", aflyst: a.aflyst, type: typeAf(a.navn),
+      koersel: S.adg.koersel ? ture.map(t => (t.retning === "begge" ? "" : RET[t.retning] + ": ") + (ledig(t) ? "Ledig" : famNavn(t.familie_id) + "s familie")).join(", ") : null,
+      min_tur: ture.some(erMin) };
+  });
+}
+async function kHent() {
+  const [fra, til] = kPeriode(), n = ymd(fra) + K.vis;
+  if (K.data[n] || K.henter.has(n)) return;
+  K.henter.add(n);
+  try {
+    const r = api.kalender ? await api.kalender(fra.toISOString(), til.toISOString()) : null;
+    K.data[n] = r ? r.map(x => ({ ...x, aid: x.id[0] === "a" ? +x.id.slice(1) : null, s: new Date(x.start), e: new Date(x.slut) })) : kFraPlan(fra, til);
+  } catch { K.data[n] = kFraPlan(fra, til); }
+  K.henter.delete(n);
+  if ((location.hash || "").startsWith("#kalender")) tegn();
+}
+const kSynlig = x => K.typer.has(x.type) && (!K.mine || x.min_tur);
+function kEvent(x, kort) {
+  const t = `${kl(x.s)}${kort ? "" : `–${kl(x.e)}`}`;
+  return `<li class="kev" data-type="${x.type}"${x.aflyst ? ' data-aflyst="1"' : ""}>
+    ${x.aid && S.adg.koersel ? `<button type="button" class="kevbtn" data-a="kal-vis" data-aid="${x.aid}">` : `<div class="kevbtn">`}
+      <span class="kt">${t}</span><span class="kn">${x.aflyst ? "Aflyst: " : ""}${esc(x.navn)}</span>
+      ${!kort && x.sted ? `<span class="ks">${esc(x.sted)}</span>` : ""}
+      ${!kort && x.koersel ? `<span class="kk${x.min_tur ? " min" : ""}">${x.min_tur ? "Du kører · " : ""}${esc(x.koersel)}</span>` : ""}
+    ${x.aid && S.adg.koersel ? "</button>" : "</div>"}</li>`;
+}
+function kalenderSide() {
+  const [fra] = kPeriode(), n = ymd(fra) + K.vis, data = K.data[n];
+  if (!data) kHent();
+  const liste = (data || []).filter(kSynlig), idag = new Date();
+  const titel = K.vis === "uge" ? `Uge ${ugeNr(fra)} · ${dato(fra)} – ${dato(plusDage(fra, 6))}` : `${MDR_LANG[K.dato.getMonth()][0].toUpperCase()}${MDR_LANG[K.dato.getMonth()].slice(1)} ${K.dato.getFullYear()}`;
+  const filtre = `<div class="kfilter" role="group" aria-label="Vis i kalenderen">
+    ${KTYPER.map(([k, t]) => `<button type="button" class="chip" data-a="kal-type" data-k="${k}" data-type="${k}" aria-pressed="${K.typer.has(k)}">${t}</button>`).join("")}
+    ${S.adg.koersel ? `<button type="button" class="chip" data-a="kal-mine" aria-pressed="${K.mine}">Kun mine kørsler</button>` : ""}</div>`;
+  let krop;
+  if (!data) krop = `<p class="muted">Henter …</p>`;
+  else if (K.vis === "uge") {
+    krop = `<ol class="kweek">${[0, 1, 2, 3, 4, 5, 6].map(i => {
+      const d = plusDage(fra, i), ev = liste.filter(x => sammeDag(x.s, d));
+      return `<li class="kday${sammeDag(d, idag) ? " idag" : ""}"><h3><span>${DAG[d.getDay()]}</span> ${dato(d)}</h3>
+        ${ev.length ? `<ul class="kevs">${ev.map(x => kEvent(x)).join("")}</ul>` : `<p class="muted tom">Intet</p>`}</li>`;
+    }).join("")}</ol>`;
+  } else {
+    const dag = K.dag && new Date(K.dag);
+    krop = `<div class="kmonth" role="grid" aria-label="${titel}">
+      <div class="kmhead" role="row">${DAG_KORT.map(d => `<span role="columnheader">${d}</span>`).join("")}</div>
+      <div class="kmgrid">${Array.from({ length: 42 }, (_, i) => {
+        const d = plusDage(fra, i), ev = liste.filter(x => sammeDag(x.s, d)), ude = d.getMonth() !== K.dato.getMonth();
+        return `<button type="button" role="gridcell" class="kcell${ude ? " ude" : ""}${sammeDag(d, idag) ? " idag" : ""}${dag && sammeDag(d, dag) ? " valgt" : ""}" data-a="kal-dag" data-d="${ymd(d)}" aria-label="${d.getDate()}. ${MDR_LANG[d.getMonth()]}, ${ev.length} aktiviteter">
+          <span class="num">${d.getDate()}</span><span class="dots">${ev.slice(0, 4).map(x => `<i data-type="${x.type}"${x.min_tur ? ' class="min"' : ""}></i>`).join("")}${ev.length > 4 ? "+" : ""}</span></button>`;
+      }).join("")}</div></div>
+      ${dag ? `<section class="kdagvis"><h3>${DAG[dag.getDay()]} ${dato(dag)}</h3>${(() => { const ev = liste.filter(x => sammeDag(x.s, dag)); return ev.length ? `<ul class="kevs">${ev.map(x => kEvent(x)).join("")}</ul>` : `<p class="muted">Intet denne dag.</p>`; })()}</section>` : `<p class="muted">Tryk på en dag for at se aktiviteterne.</p>`}`;
+  }
+  return `<section class="kal"><h2>Kalender</h2>
+    <div class="ktop">
+      <div class="seg" role="group" aria-label="Visning"><button type="button" data-a="kal-vis-som" data-v="uge" aria-pressed="${K.vis === "uge"}">Uge</button><button type="button" data-a="kal-vis-som" data-v="maaned" aria-pressed="${K.vis === "maaned"}">Måned</button></div>
+      <div class="knav"><button type="button" class="btn" data-a="kal-flyt" data-n="-1" aria-label="Forrige">‹</button><button type="button" class="btn" data-a="kal-idag">I dag</button><button type="button" class="btn" data-a="kal-flyt" data-n="1" aria-label="Næste">›</button></div>
+    </div>
+    <p class="ktitel">${titel}</p>
+    ${filtre}
+    ${krop}
+    ${kAbonnement()}</section>`;
+}
+
+// ── Abonnement og fil ─────────────────────────────────────────────
+const kFeed = () => {
+  if (!K.token || !C.supabaseUrl) return "";
+  const p = new URLSearchParams({ t: K.token, typer: [...K.typer].join(",") }); if (K.mine) p.set("mine", "1");
+  return `${C.supabaseUrl}/functions/v1/kalender?${p}`;
+};
+function kAbonnement() {
+  if (api.demo) return `<section class="kabo"><h3>Hent kalenderen</h3><p class="muted">Kan ikke prøves i demoen.</p></section>`;
+  if (K.token === null) { K.token = ""; api.rpc("mit_kalender_token", {}).then(t => { K.token = t || ""; if ((location.hash || "").startsWith("#kalender")) tegn(); }).catch(() => {}); }
+  const url = kFeed(), webcal = url.replace(/^https?:/, "webcal:");
+  return `<section class="kabo"><h3>Hent kalenderen</h3>
+    <p class="muted">Abonnér på kalenderen, så den opdaterer sig selv i din egen kalender. Den følger dine valg ovenfor${S.adg.koersel ? ", også Kun mine kørsler" : ""}. Google og Outlook henter nyt et par gange i døgnet.</p>
+    ${K.besked ? `<p class="state" role="status">${esc(K.besked)}</p>` : ""}
+    ${url ? `<div class="row">
+      <a class="btn btn--primary" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Google Kalender</a>
+      <a class="btn" href="https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(url)}&name=${encodeURIComponent("Svømmekørsel VG5")}" target="_blank" rel="noopener">Outlook</a>
+      <a class="btn" href="https://outlook.office.com/calendar/0/addfromweb?url=${encodeURIComponent(url)}&name=${encodeURIComponent("Svømmekørsel VG5")}" target="_blank" rel="noopener">Outlook (arbejde)</a>
+      <a class="btn" href="${webcal}">iPhone og Mac</a></div>
+      <div class="row"><button type="button" class="btn" data-a="kal-kopier">Kopier link</button><button type="button" class="btn" data-a="kal-fil">Hent som fil (.ics)</button>
+      <button type="button" class="linkbtn dark" data-a="kal-nyt-link">Lav et nyt link</button></div>
+      <p class="muted">Linket er personligt. Del det ikke. Laver du et nyt link, holder det gamle op med at virke.</p>`
+      : `<p class="muted">Henter dit link …</p><button type="button" class="btn" data-a="kal-fil">Hent som fil (.ics)</button>`}</section>`;
+}
+function kIcs(liste) {
+  const e = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+  const u = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""), st = u(new Date());
+  const l = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Svoemmekoersel//VG5//DA", "X-WR-CALNAME:Svømmekørsel VG5"];
+  for (const x of liste) l.push("BEGIN:VEVENT", `UID:${x.id}@svoemmekoersel`, `DTSTAMP:${st}`, `DTSTART:${u(x.s)}`, `DTEND:${u(x.e)}`,
+    `SUMMARY:${e((x.aflyst ? "AFLYST: " : "") + (x.min_tur ? "Du kører · " : "") + x.navn)}`, ...(x.sted ? [`LOCATION:${e(x.sted)}`] : []),
+    ...(x.koersel ? [`DESCRIPTION:${e("Kørsel: " + x.koersel)}`] : []), "END:VEVENT");
+  l.push("END:VCALENDAR"); return l.join("\r\n");
+}
+async function kHentFil() {
+  const fra = plusDage(new Date(), -7), til = plusDage(new Date(), 180);
+  let r; try { r = api.kalender ? (await api.kalender(fra.toISOString(), til.toISOString())).map(x => ({ ...x, s: new Date(x.start), e: new Date(x.slut) })) : kFraPlan(fra, til); } catch { r = kFraPlan(fra, til); }
+  const blob = new Blob([kIcs(r.filter(kSynlig))], { type: "text/calendar" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "svoemmekoersel.ics"; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  K.besked = "Filen er hentet. Åbn den for at lægge aktiviteterne i din kalender. Den opdaterer sig ikke selv, så brug abonnementet, hvis du vil have ændringer med."; tegn();
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b || !b.dataset.a.startsWith("kal-")) return;
+  const a = b.dataset.a;
+  if (a === "kal-vis-som") { K.vis = b.dataset.v; K.dag = null; }
+  if (a === "kal-flyt") { const n = +b.dataset.n; K.dato = K.vis === "uge" ? plusDage(K.dato, 7 * n) : new Date(K.dato.getFullYear(), K.dato.getMonth() + n, 1); K.dag = null; }
+  if (a === "kal-idag") { K.dato = new Date(); K.dag = K.vis === "maaned" ? ymd(new Date()) : null; }
+  if (a === "kal-dag") K.dag = b.dataset.d === K.dag ? null : b.dataset.d;
+  if (a === "kal-type") { const k = b.dataset.k; K.typer.has(k) ? K.typer.delete(k) : K.typer.add(k); gemKFilter(); }
+  if (a === "kal-mine") { K.mine = !K.mine; gemKFilter(); }
+  if (a === "kal-vis") { S.aaben.add(+b.dataset.aid); location.hash = "#plan"; return; }
+  if (a === "kal-kopier") { try { await navigator.clipboard.writeText(kFeed()); K.besked = "Linket er kopieret. Sæt det ind under Tilføj kalender fra URL."; } catch { K.besked = "Kunne ikke kopiere."; } }
+  if (a === "kal-fil") return kHentFil();
+  if (a === "kal-nyt-link") { if (!confirm("Det gamle link holder op med at virke. Vil du lave et nyt?")) return; try { K.token = await api.rpc("nyt_kalender_token", {}); K.besked = "Der er lavet et nyt link. Tilføj kalenderen igen med det nye link."; } catch (x) { K.besked = x.message; } }
+  tegn();
 });
 
 let ventende;
