@@ -465,3 +465,19 @@ button.kevbtn:hover { background: color-mix(in oklch, var(--kc) 18%, var(--color
 }
 .sprow .splogo { width: 56px; height: 40px; object-fit: contain; background: #fff; padding: 2px; border: 1px solid var(--color-paper-2); flex: none; }
 .logoknap { cursor: pointer; }
+
+/* ══ Meget brede skærme (fx 49" ultrawide) ══════════════════════════════ */
+@media (min-width: 1900px) {
+  main.container, footer.container { max-width: none; }
+  .sv { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sv > .intro { max-width: 90ch; }
+  .sv > .svbox, .sv > .svform { padding: var(--space-sm) var(--space-md) var(--space-md); background: color-mix(in oklch, var(--color-paper-2) 45%, var(--color-paper)); border-top: 3px solid var(--color-ink); }
+  .svposts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kal, .sponsor, .admin { max-width: 2200px; }
+}
+@media (min-width: 2800px) {
+  .sv { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .svposts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .svgrid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}
