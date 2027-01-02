@@ -37,7 +37,7 @@
       <p class="tal">${første ? `<span class="stor">1.</span><span class="enhed">år som sponsor</span>` : `<span class="stor">${d.aar_som_stoette}</span><span class="enhed">år som fast støtte</span>`}
         <span class="aarliste">${aarene.length > 6 ? `${aarene[0]} – ${aarene.at(-1)}` : aarene.join(" · ")}</span></p>
     </div>
-    ${d.logo ? `<img class="splogo" src="${esc(d.logo)}" alt="${esc(d.sponsor)}">` : ""}
+    ${d.logo ? `<img class="splogo${/hvid|white|negativ/i.test(d.logo) ? " lys" : ""}" src="${esc(d.logo)}" alt="${esc(d.sponsor)}" referrerpolicy="no-referrer">` : ""}
     <p class="tak">Tak for din støtte!</p>
     <div class="frame"></div>
   </article>`;

@@ -28,6 +28,7 @@ main { padding: 12px 12px 40px; display: grid; place-items: center; }
 .tal .enhed { display: block; font-size: 3.9cqw; line-height: 1.15; }
 .splogo { position: absolute; z-index: 2; right: 4%; bottom: 6.2%; max-width: 30%; max-height: 7.5%; object-fit: contain; object-position: right bottom; }
 .tal .aarliste { display: block; margin-top: 1.2cqw; font-size: 2.9cqw; letter-spacing: .04em; color: #0a5d8f; font-weight: 600; }
+.splogo.lys { background: #0b2a45; padding: .8cqw 1.2cqw; box-sizing: content-box; }
 .tak { position: absolute; z-index: 2; right: 4%; bottom: 3.2%; margin: 0; font-size: 2.7cqw; color: #0a5d8f; font-weight: 600; }
 
 @media (max-width: 560px) { .hint { font-size: .85rem; } }

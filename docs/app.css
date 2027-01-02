@@ -481,3 +481,4 @@ button.kevbtn:hover { background: color-mix(in oklch, var(--kc) 18%, var(--color
   .svposts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .svgrid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
+.sprow .splogo.lys { background: #0b2a45; }
