@@ -19,14 +19,32 @@
   if (!d) return vis("Siden er ikke delt", `<p class="lead">Siden er ikke delt lige nu, eller linket er skiftet ud. Spørg den, der sendte det, om et nyt.</p>`);
 
   const titel = d.overskrift || `${d.barn} svømmer`;
+  // Likes: ét pr. telefon, husket lokalt.
+  const enhed = (() => { try { let e = localStorage.getItem("svk-enhed"); if (!e) { e = crypto.randomUUID().replace(/-/g, ""); localStorage.setItem("svk-enhed", e); } return e; } catch { return ""; } })();
+  const liket = (() => { try { return new Set(JSON.parse(localStorage.getItem("svk-likes") || "[]")); } catch { return new Set(); } })();
+  const like = (emne, x) => enhed ? `<button type="button" class="plike" data-emne="${emne}" data-id="${x.id}" aria-pressed="${liket.has(emne + x.id)}" aria-label="Synes godt om">👍 <span>${x.likes || ""}</span></button>` : "";
   let h = d.intro ? `<p class="lead pubintro">${esc(d.intro).replace(/\n/g, "<br>")}</p>` : "";
-  if (d.maal.length) h += `<section class="pubsec"><h2>Mål</h2><ul class="pubmaal">${d.maal.map(m => `<li class="${m.naaet ? "naaet" : ""}"><span class="mk" aria-hidden="true">${m.naaet ? "✓" : ""}</span><span>${esc(m.tekst)}${m.naaet ? ` <b class="vh">nået</b>` : ""}</span></li>`).join("")}</ul></section>`;
+  if (d.maal.length) h += `<section class="pubsec"><h2>Mål</h2><ul class="pubmaal">${d.maal.map(m => `<li class="${m.naaet ? "naaet" : ""}"><span class="mk" aria-hidden="true">${m.naaet ? "✓" : ""}</span><span>${esc(m.tekst)}${m.naaet ? ` <b class="vh">nået</b>` : ""}</span>${like("maal", m)}</li>`).join("")}</ul></section>`;
   if (d.kommende.length) h += `<section class="pubsec"><h2>Kommende stævner</h2><ul class="publist">${d.kommende.map(k => `<li><b>${esc(k.navn)}</b><span class="muted">${dag(k.start)} kl. ${kl(k.start)}${k.sted ? ` · ${esc(k.sted)}` : ""}</span></li>`).join("")}</ul></section>`;
-  if (d.resultater.length) h += `<section class="pubsec"><h2>Resultater</h2><ul class="publist">${d.resultater.map(r => `<li><b>${esc(r.disciplin)}${r.tid ? ` · ${esc(r.tid)}` : ""}${r.placering ? ` · nr. ${esc(r.placering)}` : ""}</b><span class="muted">${esc(r.staevne)} · ${dag(r.dato)}${r.note ? ` · ${esc(r.note)}` : ""}</span></li>`).join("")}</ul></section>`;
-  if (d.opslag.length) h += `<section class="pubsec"><h2>Seneste nyt</h2><ul class="pubposts">${d.opslag.map(o => `<li>${o.billede ? `<img src="${esc(o.billede)}" alt="" loading="lazy">` : ""}${o.tekst ? `<p>${esc(o.tekst).replace(/\n/g, "<br>")}</p>` : ""}<p class="muted">${dag(o.dato)}</p></li>`).join("")}</ul></section>`;
+  if (d.resultater.length) h += `<section class="pubsec"><h2>Resultater</h2><ul class="publist">${d.resultater.map(r => `<li><b>${esc(r.disciplin)}${r.tid ? ` · ${esc(r.tid)}` : ""}${r.placering ? ` · nr. ${esc(r.placering)}` : ""}</b><span class="muted">${esc(r.staevne)} · ${dag(r.dato)}${r.note ? ` · ${esc(r.note)}` : ""}</span>${like("resultat", r)}</li>`).join("")}</ul></section>`;
+  if (d.opslag.length) h += `<section class="pubsec"><h2>Seneste nyt</h2><ul class="pubposts">${d.opslag.map(o => `<li>${o.billede ? `<img src="${esc(o.billede)}" alt="" loading="lazy">` : ""}${o.tekst ? `<p>${esc(o.tekst).replace(/\n/g, "<br>")}</p>` : ""}<p class="muted">${dag(o.dato)}</p>${like("opslag", o)}</li>`).join("")}</ul></section>`;
   if (!h) h = `<p class="lead">Her kommer snart mål, resultater og nyt fra ${esc(d.barn)}.</p>`;
   vis(titel, `<section class="folg" id="folg" aria-live="polite"></section>` + h);
   folg(d.barn);
+  document.addEventListener("click", async e => {
+    const b = e.target.closest(".plike"); if (!b) return;
+    b.disabled = true;
+    const k = b.dataset.emne + b.dataset.id;
+    try {
+      const r = await sb2().rpc("like_sponsor", { p_token: token, p_emne: b.dataset.emne, p_id: Number(b.dataset.id), p_enhed: enhed });
+      if (!r.error && r.data !== null) {
+        liket.has(k) ? liket.delete(k) : liket.add(k);
+        try { localStorage.setItem("svk-likes", JSON.stringify([...liket])); } catch {}
+        b.setAttribute("aria-pressed", liket.has(k)); b.querySelector("span").textContent = r.data || "";
+      }
+    } catch {}
+    b.disabled = false;
+  });
 
   // ── Få besked om nyt (push) ──────────────────────────────────────
   async function folg(barn) {
