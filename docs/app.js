@@ -914,14 +914,11 @@ const kr = n => Number(n).toLocaleString("da-DK", { minimumFractionDigits: 2, ma
 const saldo = fid => S.sponsor.filter(p => p.familie_id === fid).reduce((s, p) => s + Number(p.beloeb), 0);
 function sponsorSide() {
   const admin = !!S.mig.admin;
-  const fid = admin ? (SP.fam ?? S.mig.familie_id ?? S.familier[0]?.id) : S.mig.familie_id;
+  const fid = S.mig.familie_id;   // kun jeres eget barn
   const f = S.fam[fid];
   const post = S.sponsor.filter(p => p.familie_id === fid);
   const s = saldo(fid);
-  return `<section class="sponsor"><h2>Sponsorkonto</h2>
-    ${admin ? `<p class="intro">Du ser alle børn, fordi du er admin. Hver familie ser kun sit eget barn.</p>
-      <ul class="splist">${S.familier.map(x => `<li><button type="button" class="kidbtn" data-a="sp-fam" data-f="${x.id}" aria-pressed="${x.id === fid}">
-        <span>${esc(x.barn)}</span><b>${kr(saldo(x.id))}</b></button></li>`).join("")}</ul>` : ""}
+  return `<section class="sponsor"><h2>Sponsorkonto${f ? ` for ${esc(f.barn)}` : ""}</h2>
     ${f ? `<div class="spsaldo"><p>${esc(f.barn)} har stående</p><p class="big${s < 0 ? " neg" : ""}">${kr(s)}</p></div>
     ${SP.besked ? `<p class="state" role="status">${esc(SP.besked)}</p>` : ""}
     <h3>Bevægelser</h3>
@@ -975,7 +972,7 @@ document.addEventListener("submit", async e => {
 document.addEventListener("click", e => { if (e.target.closest('[data-a="ny-kode"]')) loginSide(); });
 
 // ── Indstillinger: hjemmeskærm, push-beskeder og opdatering ─────────
-const VERSION = "202701020200";
+const VERSION = "202701020800";
 const PUSH_TYPER = [
   ["tur_taget", "Når nogen tager en ledig eller udbudt tur"],
   ["tur_ledig", "Når en tur bliver ledig"],
